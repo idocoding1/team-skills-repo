@@ -1,0 +1,13 @@
+<ul class="divide-y rounded-lg border bg-card">
+  @for (c of checks(); track $index) {
+    <li class="flex items-start gap-3 px-3 py-2 text-sm">
+      @switch (c.level) {
+        @case ('pass') { <app-icon name="check-circle" size="mt-0.5 size-4 text-success" /> }
+        @case ('warn') { <app-icon name="alert-triangle" size="mt-0.5 size-4 text-warning" /> }
+        @default { <app-icon name="x-circle" size="mt-0.5 size-4 text-destructive" /> }
+      }
+      <span class="flex-1">{{ text(c) }}</span>
+      <code class="hidden font-mono text-[11px] text-muted-foreground sm:block">{{ c.id }}</code>
+    </li>
+  }
+</ul>

@@ -1,0 +1,33 @@
+@if (!role.isLead()) {
+  <app-page-header [title]="i18n.t('appr.title')" />
+  <div class="alert alert-warning">
+    <app-icon name="shield-alert" size="mt-0.5 size-4 text-warning" />
+    <div>
+      <div class="alert-title">{{ i18n.t('appr.leadRequired') }}</div>
+      <div class="alert-desc">{{ i18n.t('appr.leadRequiredDesc') }}</div>
+    </div>
+  </div>
+} @else {
+  <app-page-header [title]="i18n.t('appr.title')" [description]="i18n.t('appr.desc')" />
+  <div class="flex flex-col gap-4">
+    <app-tabs [tabs]="tabs()" [(active)]="tab" />
+    <div role="tabpanel" [id]="'panel-' + tab()" [attr.aria-labelledby]="'tab-' + tab()">
+      @if (tab() === 'pending') {
+        <app-error-box [message]="error()" />
+        @if (pending.latest(); as list) {
+          @if (list.length) {
+            <app-submission-table [items]="list" hrefBase="/approvals" [showSubmitter]="true" />
+          } @else {
+            <div class="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+              {{ i18n.t('appr.empty') }}
+            </div>
+          }
+        } @else {
+          <div class="skeleton h-40"></div>
+        }
+      } @else if (all.latest(); as list) {
+        <app-submission-table [items]="list" hrefBase="/approvals" [showSubmitter]="true" />
+      }
+    </div>
+  </div>
+}

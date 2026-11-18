@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <title>Team Skills Hub</title>
+  <base href="/">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Internal marketplace for approved AI agent skills (Claude Code and Codex).">
+  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <script>
+    // Apply the theme before Angular loads (no flash). Kept in sync with ThemeService.
+    (function () {
+      try {
+        var m = localStorage.getItem("team-skills-hub.theme") || "system";
+        var dark = m === "dark" || (m === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) document.documentElement.classList.add("dark");
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      } catch (e) {}
+    })();
+    // Mock API (in-memory, src/app/mocks) is on by default; set to false to call a real backend.
+    window.TEAM_SKILLS_USE_MOCKS = true;
+    // Backend URL used when mocks are off. Change it here without rebuilding.
+    window.TEAM_SKILLS_API_URL = window.TEAM_SKILLS_API_URL || "http://localhost:8000";
+    // true = use the server (Netlify Function /api): sign-in, approvals and validation run there and
+    // no GitHub token is kept in the browser. Needs the server's environment variables (README).
+    window.TEAM_SKILLS_BACKEND = false;
+    // Approved skills repository (owner/repo).
+    window.TEAM_SKILLS_GITHUB_REPO = "idocoding1/team-skills-repo";
+    // Client ID of the team's GitHub App (starts with Iv). Public; enables "Sign in with GitHub".
+    window.TEAM_SKILLS_GITHUB_CLIENT_ID = "Iv23liBUVQPKisQvCnW1";
+  </script>
+</head>
+<body class="font-sans">
+  <app-root></app-root>
+</body>
+</html>

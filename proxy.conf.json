@@ -1,0 +1,17 @@
+{
+  "/api": {
+    "target": "http://localhost:8787",
+    "secure": false,
+    "changeOrigin": false
+  },
+  "/login/device/code": {
+    "target": "https://github.com",
+    "secure": true,
+    "changeOrigin": true
+  },
+  "/login/oauth/access_token": {
+    "target": "https://github.com",
+    "secure": true,
+    "changeOrigin": true
+  }
+}

@@ -1,0 +1,13 @@
+<app-page-header [title]="i18n.t('subs.title')" [description]="i18n.t('subs.desc')">
+  <a routerLink="/submit" class="btn btn-primary"><app-icon name="upload" /> {{ i18n.t('common.submitSkill') }}</a>
+</app-page-header>
+<app-error-box [message]="error()" />
+@if (subs.latest(); as list) {
+  @if (list.length) {
+    <app-submission-table [items]="list" hrefBase="/submissions" />
+  } @else {
+    <div class="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{{ i18n.t('subs.empty') }}</div>
+  }
+} @else if (!error()) {
+  <div class="skeleton h-48"></div>
+}

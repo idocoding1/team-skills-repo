@@ -1,0 +1,97 @@
+@if (signIn()) {
+  <app-sign-in />
+} @else {
+<div class="flex min-h-screen">
+  <aside
+    class="fixed inset-y-0 start-0 z-40 flex w-60 flex-col bg-sidebar text-sidebar-foreground transition-transform"
+    [class]="menuOpen() ? '' : 'max-md:-translate-x-full max-md:rtl:translate-x-full'"
+  >
+    <div class="flex h-14 items-center gap-2.5 px-5">
+      <div class="grid size-7 place-items-center rounded-md bg-primary text-xs font-bold text-white">TS</div>
+      <div class="leading-tight">
+        <div class="text-sm font-semibold text-white">Team Skills Hub</div>
+        <div class="text-[11px] text-sidebar-foreground/60">{{ i18n.t('app.tagline') }}</div>
+      </div>
+      <button type="button" class="ms-auto md:hidden" (click)="menuOpen.set(false)" [attr.aria-label]="i18n.t('shell.closeMenu')">
+        <app-icon name="x" />
+      </button>
+    </div>
+    <nav class="mt-2 flex flex-1 flex-col gap-0.5 px-3">
+      @for (item of nav(); track item.href) {
+        <a
+          [routerLink]="item.href"
+          class="flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors hover:bg-sidebar-accent hover:text-white"
+          [class.bg-sidebar-accent]="isActive(item.href)"
+          [class.text-white]="isActive(item.href)"
+          [attr.aria-current]="isActive(item.href) ? 'page' : null"
+        >
+          <app-icon [name]="item.icon" />
+          <span class="flex-1">{{ i18n.t(item.label) }}</span>
+          @if (item.leadOnly && pending()) {
+            <span class="rounded-full bg-primary px-1.5 text-[11px] font-semibold text-white">{{ pending() }}</span>
+          }
+        </a>
+      }
+    </nav>
+    <div class="m-3 rounded-lg border border-white/10 p-3 text-[11px] leading-relaxed text-sidebar-foreground/70">
+      <span class="font-semibold text-sidebar-foreground">{{ i18n.t('shell.githubTitle') }}</span>
+      {{ i18n.t('shell.githubNotice') }}
+    </div>
+  </aside>
+  @if (menuOpen()) {
+    <div class="fixed inset-0 z-30 bg-black/40 md:hidden" (click)="menuOpen.set(false)"></div>
+  }
+
+  <div class="flex min-w-0 flex-1 flex-col md:ps-60">
+    <header class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-card/90 px-4 backdrop-blur md:px-6">
+      <button type="button" class="md:hidden" (click)="menuOpen.set(true)" [attr.aria-label]="i18n.t('shell.openMenu')">
+        <app-icon name="menu" size="size-5" />
+      </button>
+      <form class="relative max-w-md flex-1" (submit)="search($event)">
+        <app-icon name="search" size="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <input
+          class="input h-8 ps-8"
+          [value]="query()"
+          (input)="query.set($any($event.target).value)"
+          [placeholder]="i18n.t('shell.search')"
+          [attr.aria-label]="i18n.t('shell.searchLabel')"
+        />
+      </form>
+      <div class="ms-auto flex items-center gap-2">
+        <button
+          type="button"
+          class="btn btn-outline btn-sm btn-icon size-8"
+          [attr.aria-label]="i18n.t(theme.isDark() ? 'theme.toLight' : 'theme.toDark')"
+          [title]="i18n.t(theme.isDark() ? 'theme.toLight' : 'theme.toDark')"
+          (click)="theme.toggle()"
+        >
+          <app-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline btn-sm"
+          [attr.aria-label]="i18n.t('lang.switchLabel')"
+          (click)="i18n.setLocale(i18n.locale() === 'he' ? 'en' : 'he')"
+        >
+          <app-icon name="languages" /> {{ i18n.t('lang.switchTo') }}
+        </button>
+        <div class="hidden sm:block"><app-role-switcher /></div>
+      </div>
+    </header>
+    <div class="border-b bg-card px-4 py-2 sm:hidden"><app-role-switcher /></div>
+    <main class="mx-auto w-full flex-1 p-4 md:p-6" [class.max-w-7xl]="!fullWidth()">
+      @if (role.ready() && role.error()) {
+        <div role="alert" class="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
+          <div class="font-medium">{{ i18n.t(role.githubMode ? 'shell.githubFailed' : 'shell.apiDown') }}</div>
+          <div class="text-muted-foreground">{{ role.error() }}</div>
+          @if (role.githubMode) {
+            <button type="button" class="btn btn-outline btn-sm mt-3" (click)="signOut()"><app-icon name="log-out" /> {{ i18n.t('shell.signOut') }}</button>
+          }
+        </div>
+      } @else if (role.user()) {
+        <router-outlet />
+      }
+    </main>
+  </div>
+</div>
+}

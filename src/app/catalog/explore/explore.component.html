@@ -1,0 +1,82 @@
+<app-page-header [title]="i18n.t('explore.title')" [description]="i18n.t('explore.desc')" />
+<div class="grid gap-6 lg:grid-cols-[250px_1fr]">
+  <aside class="space-y-4" [attr.aria-label]="i18n.t('explore.search')">
+    <div class="space-y-1.5">
+      <label class="label" for="q">{{ i18n.t('explore.search') }}</label>
+      <div class="relative">
+        <app-icon name="search" size="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <input
+          id="q"
+          class="input ps-8"
+          [value]="filters().q"
+          (input)="set('q', $any($event.target).value)"
+          [placeholder]="i18n.t('explore.searchPh')"
+        />
+      </div>
+    </div>
+    <div class="space-y-1.5">
+      <label class="label" for="scope">{{ i18n.t('common.scope') }}</label>
+      <div class="relative">
+        <select id="scope" class="select" (change)="set('scope', $any($event.target).value)">
+          <option value="" [selected]="!filters().scope">{{ i18n.t('explore.anyScope') }}</option>
+          <option value="global" [selected]="filters().scope === 'global'">{{ i18n.t('scope.global') }}</option>
+          <option value="project" [selected]="filters().scope === 'project'">{{ i18n.t('scope.project') }}</option>
+        </select>
+        <app-icon name="chevron-down" size="pointer-events-none absolute top-1/2 end-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      </div>
+    </div>
+    @for (f of selects; track f.key) {
+      <div class="space-y-1.5">
+        <label class="label" [for]="f.key">{{ i18n.t(f.label) }}</label>
+        <div class="relative">
+          <select [id]="f.key" class="select" (change)="set(f.key, $any($event.target).value)">
+            <option value="" [selected]="!filters()[f.key]">{{ i18n.t('common.all') }}</option>
+            @for (opt of facets.latest()?.[f.key] ?? []; track opt.value) {
+              <option [value]="opt.value" [selected]="filters()[f.key] === opt.value">{{ opt.value }} ({{ opt.count }})</option>
+            }
+          </select>
+          <app-icon name="chevron-down" size="pointer-events-none absolute top-1/2 end-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        </div>
+      </div>
+    }
+    <div class="space-y-1.5">
+      <label class="label" for="client">{{ i18n.t('explore.client') }}</label>
+      <div class="relative">
+        <select id="client" class="select" (change)="set('client', $any($event.target).value)">
+          <option value="" [selected]="!filters().client">{{ i18n.t('explore.anyClient') }}</option>
+          <option value="claude" [selected]="filters().client === 'claude'">{{ clientLabel['claude'] }}</option>
+          <option value="codex" [selected]="filters().client === 'codex'">{{ clientLabel['codex'] }}</option>
+          <option value="both" [selected]="filters().client === 'both'">{{ i18n.t('explore.both') }}</option>
+        </select>
+        <app-icon name="chevron-down" size="pointer-events-none absolute top-1/2 end-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      </div>
+    </div>
+    @if (active()) {
+      <button type="button" class="btn btn-outline btn-sm w-full" (click)="clear()">
+        <app-icon name="filter-x" /> {{ i18n.t('explore.clear') }}
+      </button>
+    }
+  </aside>
+  <section>
+    <div class="mb-3 text-sm text-muted-foreground" aria-live="polite">
+      {{ skills.latest() ? i18n.tn('explore.count', skills.latest()!.length) : i18n.t('common.loading') }}
+    </div>
+    <app-error-box [message]="error()" />
+    <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      @if (skills.latest(); as list) {
+        @for (s of list; track s.name) {
+          <app-skill-card [skill]="s" />
+        }
+      } @else {
+        @for (i of [0, 1, 2, 3, 4, 5]; track i) {
+          <div class="skeleton h-52"></div>
+        }
+      }
+    </div>
+    @if (skills.latest()?.length === 0) {
+      <div class="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+        {{ i18n.t('explore.empty') }}
+      </div>
+    }
+  </section>
+</div>

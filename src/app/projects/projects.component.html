@@ -1,0 +1,48 @@
+<app-page-header [title]="i18n.t('projects.title')" [description]="i18n.t('projects.desc')" />
+<app-error-box [message]="error()" />
+@if (projects.latest(); as list) {
+  <a [routerLink]="['/skills']" [queryParams]="{ scope: 'global' }" class="group mb-6 block">
+    <div class="card gap-3 border-primary/30 bg-primary/5 transition-all group-hover:border-primary/60 group-hover:shadow-md">
+      <div class="card-content flex items-center gap-4">
+        <div class="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/15 text-primary"><app-icon name="globe" size="size-5" /></div>
+        <div class="min-w-0 flex-1">
+          <div class="font-semibold group-hover:text-primary">{{ i18n.t('projects.globalTitle') }}</div>
+          <div class="text-sm text-muted-foreground">{{ i18n.t('projects.globalDesc') }}</div>
+        </div>
+        <span class="badge badge-secondary">{{ i18n.t('projects.skills', { n: globalSkills.latest()?.length ?? 0 }) }}</span>
+        <app-icon name="arrow-right" size="size-4 text-muted-foreground rtl:rotate-180 group-hover:text-primary" />
+      </div>
+    </div>
+  </a>
+  <h2 class="mb-3 text-sm font-semibold tracking-wide text-muted-foreground uppercase">{{ i18n.t('projects.projectSkills') }}</h2>
+  <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    @for (p of list; track p.name) {
+      <a [routerLink]="['/skills']" [queryParams]="{ project: p.name }" class="group block">
+        <div class="card h-full gap-3 transition-all group-hover:border-primary/40 group-hover:shadow-md">
+          <div class="card-content flex h-full flex-col gap-3">
+            <div class="flex items-start gap-3">
+              <div class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-sm font-semibold text-primary">
+                {{ initials(p.name) }}
+              </div>
+              <div class="min-w-0">
+                <div class="font-semibold group-hover:text-primary">{{ p.name }}</div>
+                @if (p.description) {
+                  <div class="text-sm text-muted-foreground">{{ p.description }}</div>
+                }
+              </div>
+            </div>
+            <div class="mt-auto flex items-center gap-2 text-xs">
+              <span class="badge badge-secondary">{{ i18n.t('projects.skills', { n: p.skills }) }}</span>
+              @if (p.pending) {
+                <span class="badge badge-warning">{{ i18n.t('projects.pending', { n: p.pending }) }}</span>
+              }
+              <app-icon name="arrow-right" size="ms-auto size-4 text-muted-foreground rtl:rotate-180 group-hover:text-primary" />
+            </div>
+          </div>
+        </div>
+      </a>
+    }
+  </div>
+} @else if (!error()) {
+  <div class="skeleton h-48"></div>
+}

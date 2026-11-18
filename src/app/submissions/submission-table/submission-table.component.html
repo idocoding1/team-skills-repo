@@ -1,0 +1,52 @@
+<div class="relative w-full overflow-x-auto rounded-xl border bg-card">
+  <table class="tbl">
+    <thead>
+      <tr>
+        <th>{{ i18n.t('table.skill') }}</th>
+        <th>{{ i18n.t('common.version') }}</th>
+        @if (showSubmitter()) {
+          <th>{{ i18n.t('table.submittedBy') }}</th>
+        }
+        <th>{{ i18n.t('table.status') }}</th>
+        <th>{{ i18n.t('table.validation') }}</th>
+        <th>{{ i18n.t('common.hash') }}</th>
+        <th>{{ i18n.t('table.submitted') }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (s of items(); track s.id) {
+        @let warns = warnings(s);
+        @let last = s.approvals[s.approvals.length - 1];
+        <tr>
+          <td>
+            <a [routerLink]="[hrefBase(), s.id]" class="font-mono font-medium hover:text-primary hover:underline">{{
+              s.skill_name
+            }}</a>
+            @if (s.is_update) {
+              <span class="badge badge-info ms-2">{{ i18n.t('table.update') }}</span>
+            }
+            @if (last?.decision === 'rejected' && last?.comment) {
+              <div class="mt-0.5 max-w-xs truncate text-xs text-muted-foreground" [dir]="dir(last.comment)">
+                “{{ last.comment }}”
+              </div>
+            }
+          </td>
+          <td><bdi>v{{ s.version }}</bdi></td>
+          @if (showSubmitter()) {
+            <td class="text-sm">{{ short(s.submitter.display_name) }}</td>
+          }
+          <td><app-status-badge [status]="s.status" /></td>
+          <td class="text-xs">
+            @if (warns) {
+              <span class="badge badge-warning">{{ i18n.tn('table.warnings', warns) }}</span>
+            } @else {
+              <span class="badge badge-success">{{ i18n.t('table.passed') }}</span>
+            }
+          </td>
+          <td><app-hash [value]="s.content_hash" [n]="8" /></td>
+          <td class="text-xs text-muted-foreground">{{ i18n.date(s.created_at) }}</td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>

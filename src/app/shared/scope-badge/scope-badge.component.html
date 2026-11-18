@@ -1,0 +1,5 @@
+@if (scope() === 'global') {
+  <span class="badge badge-info w-fit"><app-icon name="globe" size="size-3" /> {{ i18n.t('scope.global') }}</span>
+} @else {
+  <span class="badge badge-secondary w-fit"><app-icon name="folder-tree" size="size-3" /> <bdi>{{ project() }}</bdi></span>
+}

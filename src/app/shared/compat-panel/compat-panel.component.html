@@ -1,0 +1,38 @@
+@let c = compat();
+<div class="space-y-3 text-sm">
+  <div class="grid gap-2 sm:grid-cols-2">
+    @for (entry of clients(); track entry.key) {
+      <div class="rounded-lg border p-3">
+        <div class="font-medium">{{ entry.label }}</div>
+        <div
+          class="text-xs"
+          [class]="
+            entry.status === 'verified_static'
+              ? 'text-success'
+              : entry.status === 'not_declared'
+                ? 'text-muted-foreground'
+                : 'text-warning'
+          "
+        >
+          {{ i18n.t('compat.' + entry.status) }}
+        </div>
+      </div>
+    }
+  </div>
+  @if (c.notes.length) {
+    <ul class="list-disc space-y-1 ps-5 text-xs text-muted-foreground">
+      @for (n of c.notes; track n) {
+        <li>{{ i18n.ts(n) }}</li>
+      }
+    </ul>
+  }
+  <details class="text-xs text-muted-foreground">
+    <summary class="cursor-pointer">{{ i18n.t('compat.checks') }}</summary>
+    <ul class="mt-2 list-disc space-y-1 ps-5">
+      @for (check of c.checks_performed; track check) {
+        <li>{{ i18n.ts(check) }}</li>
+      }
+    </ul>
+    <p class="mt-2">{{ i18n.t('compat.disclaimer') }}</p>
+  </details>
+</div>

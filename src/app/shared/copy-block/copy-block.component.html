@@ -1,0 +1,11 @@
+<div class="relative" dir="ltr">
+  <pre class="overflow-x-auto rounded-lg bg-sidebar p-3 pr-12 font-mono text-xs leading-6 text-sidebar-foreground">{{ cmd() }}</pre>
+  <button
+    type="button"
+    class="btn btn-ghost absolute top-1.5 right-1.5 size-7 p-0 text-sidebar-foreground hover:bg-white/10 hover:text-white"
+    [attr.aria-label]="i18n.t('install.copy')"
+    (click)="copy()"
+  >
+    <app-icon [name]="copied() ? 'check' : 'copy'" />
+  </button>
+</div>

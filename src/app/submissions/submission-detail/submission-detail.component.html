@@ -1,0 +1,239 @@
+<app-error-box [message]="loadError()" />
+@if (sub.latest(); as s) {
+  <!-- ── Header (Bitbucket PR header) ─────────────────────────────── -->
+  <header class="mb-4">
+    <nav class="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+      <a [routerLink]="reviewMode() ? '/approvals' : '/submissions'" class="hover:text-foreground hover:underline">
+        {{ reviewMode() ? i18n.t('sub.backApprovals') : i18n.t('sub.backMine') }}
+      </a>
+      <app-icon name="chevron-right" size="size-3 rtl:rotate-180" />
+      <span class="font-mono">{{ s.skill_name }}</span>
+      <span>·</span>
+      <span>#{{ s.id }}</span>
+    </nav>
+
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="font-mono text-xl font-semibold tracking-tight">{{ s.skill_name }}</h1>
+          <app-status-badge [status]="s.status" />
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+          <span class="flex items-center gap-2">
+            <span class="grid size-6 place-items-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary">{{ initials(s.submitter.display_name) }}</span>
+            <span>{{ i18n.t('pr.wants', { name: short(s.submitter.display_name) }) }}</span>
+          </span>
+          <span class="flex items-center gap-1.5" dir="ltr">
+            @if (baseVersion(); as base) {
+              <span class="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">v{{ base }}</span>
+              <app-icon name="arrow-right" size="size-3.5" />
+            } @else {
+              <span class="badge badge-info">{{ i18n.t('pr.newSkill') }}</span>
+            }
+            <span class="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-xs text-primary">v{{ s.version }}</span>
+          </span>
+          <app-scope-badge [scope]="s.metadata.scope" [project]="s.metadata.project" />
+          <span class="text-xs">{{ i18n.date(s.created_at) }}</span>
+        </div>
+      </div>
+
+      <!-- Actions, top right like Bitbucket's Approve button -->
+      <div class="flex shrink-0 flex-wrap items-center gap-2">
+        @if (canReview()) {
+          <button type="button" class="btn btn-success" [disabled]="busy()" (click)="act('approve')">
+            <app-icon name="check" /> {{ busy() === 'approve' ? i18n.t('sub.publishing') : i18n.t('sub.approve') }}
+          </button>
+          <button type="button" class="btn btn-outline" [class.border-destructive]="rejecting()" [disabled]="busy()" (click)="rejecting.set(!rejecting())">
+            <app-icon name="x" /> {{ i18n.t('sub.reject') }}
+          </button>
+        }
+        @if (s.status === 'publish_failed' && role.isLead()) {
+          <button type="button" class="btn btn-outline" [disabled]="busy()" (click)="act('retry')">
+            <app-icon name="rotate-cw" /> {{ i18n.t('sub.retry') }}
+          </button>
+        }
+        @if (s.status === 'published') {
+          <a class="btn btn-outline" [routerLink]="['/skills', s.skill_name]">{{ i18n.t('sub.viewCatalog') }} <app-icon name="external-link" /></a>
+        }
+      </div>
+    </div>
+
+    @if (rejecting() && canReview()) {
+      <div class="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+        <label class="label mb-2" for="comment">{{ i18n.t('sub.comment') }}</label>
+        <textarea id="comment" class="textarea" dir="auto" [value]="comment()" (input)="comment.set($any($event.target).value)" [placeholder]="i18n.t('sub.commentPh')"></textarea>
+        <div class="mt-2 flex justify-end gap-2">
+          <button type="button" class="btn btn-ghost btn-sm" (click)="rejecting.set(false)">{{ i18n.t('pr.cancel') }}</button>
+          <button type="button" class="btn btn-destructive btn-sm" [disabled]="busy() || comment().trim().length < 3" (click)="act('reject')">
+            <app-icon name="x" /> {{ i18n.t('pr.rejectConfirm') }}
+          </button>
+        </div>
+      </div>
+    }
+    @if (actionError()) {
+      <div class="alert alert-destructive mt-3" role="alert">
+        <app-icon name="x" size="mt-0.5 size-4 text-destructive" />
+        <div class="alert-desc">{{ actionError() }}</div>
+      </div>
+    }
+    @if (s.status === 'publish_failed') {
+      <div class="alert alert-destructive mt-3" role="alert">
+        <app-icon name="x" size="mt-0.5 size-4 text-destructive" />
+        <div>
+          <div class="alert-title">{{ i18n.t('sub.failedTitle') }}</div>
+          <div class="alert-desc">{{ i18n.t('sub.failedDesc') }} {{ s.publish_error }}</div>
+        </div>
+      </div>
+    }
+  </header>
+
+  <div class="mb-4 border-b pb-2"><app-tabs [tabs]="tabs()" [(active)]="tab" /></div>
+
+  <div role="tabpanel" [id]="'panel-' + tab()" [attr.aria-labelledby]="'tab-' + tab()">
+    @switch (tab()) {
+      @case ('overview') {
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div class="flex min-w-0 flex-col gap-4">
+            <section class="card gap-3">
+              <div class="card-header"><div class="card-title text-sm">{{ i18n.t('pr.description') }}</div></div>
+              <div class="card-content space-y-3 text-sm">
+                <p [dir]="dir(s.description)">{{ s.description }}</p>
+                @if (s.metadata.changelog) {
+                  <div class="rounded-md bg-muted px-3 py-2 text-muted-foreground">
+                    <span class="me-1 font-medium text-foreground">{{ i18n.t('sub.changelog') }}</span><bdi>{{ s.metadata.changelog }}</bdi>
+                  </div>
+                }
+                <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>{{ i18n.t('pr.filesChangedCount', { n: changedCount() }) }}</span>
+                  @if (compare.latest(); as c) {
+                    <button type="button" class="cursor-pointer text-primary hover:underline" (click)="tab.set('changes')">{{ i18n.t('pr.reviewChanges') }}</button>
+                  }
+                </div>
+              </div>
+            </section>
+
+            <section class="card gap-3">
+              <div class="card-header"><div class="card-title text-sm">{{ i18n.t('pr.activity') }}</div></div>
+              <div class="card-content">
+                <ol class="relative space-y-5 border-s ps-6">
+                  @for (a of activity(); track $index) {
+                    <li class="relative">
+                      <span
+                        class="absolute -start-[35px] top-0 grid size-6 place-items-center rounded-full border bg-card"
+                        [class]="a.tone === 'good' ? 'border-success/40 text-(--badge-success-fg)' : a.tone === 'bad' ? 'border-destructive/40 text-destructive' : 'text-muted-foreground'"
+                      >
+                        <app-icon [name]="a.icon" size="size-3.5" />
+                      </span>
+                      <div class="text-sm"><span class="font-medium">{{ a.who }}</span> {{ a.text }}</div>
+                      <div class="text-xs text-muted-foreground">{{ i18n.date(a.date) }}</div>
+                      @if (a.comment) {
+                        <div class="mt-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" [dir]="dir(a.comment)">{{ a.comment }}</div>
+                      }
+                      @if (a.sha) {
+                        <div class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 font-mono text-xs">
+                          <app-icon name="git-commit" size="size-3.5" /> {{ a.sha.slice(0, 10) }}
+                        </div>
+                      }
+                    </li>
+                  }
+                  @if (s.status === 'pending') {
+                    <li class="relative">
+                      <span class="absolute -start-[35px] top-0 grid size-6 place-items-center rounded-full border border-dashed bg-card text-muted-foreground">
+                        <app-icon name="clock" size="size-3.5" />
+                      </span>
+                      <div class="text-sm text-muted-foreground">{{ i18n.t('sub.waiting') }}</div>
+                    </li>
+                  }
+                </ol>
+              </div>
+            </section>
+          </div>
+
+          <aside class="flex flex-col gap-4">
+            <section class="card gap-3">
+              <div class="card-header"><div class="card-title text-sm">{{ i18n.t('pr.details') }}</div></div>
+              <div class="card-content">
+                <dl class="space-y-2 text-sm">
+                  @for (m of meta(); track m[0]) {
+                    <div class="flex justify-between gap-2">
+                      <dt class="text-muted-foreground">{{ m[0] }}</dt>
+                      <dd class="text-end font-medium"><bdi>{{ m[1] }}</bdi></dd>
+                    </div>
+                  }
+                  <div class="flex justify-between gap-2">
+                    <dt class="text-muted-foreground">{{ i18n.t('pr.file') }}</dt>
+                    <dd class="truncate font-mono text-xs" dir="ltr">{{ s.original_filename }}</dd>
+                  </div>
+                  @if (s.github; as pr) {
+                    <div class="flex justify-between gap-2">
+                      <dt class="text-muted-foreground">{{ i18n.t('sub.pullRequest') }}</dt>
+                      <dd>
+                        <a class="inline-flex items-center gap-1 font-medium text-primary hover:underline" [href]="pr.url" target="_blank" rel="noreferrer" dir="ltr">
+                          #{{ pr.number }} <app-icon name="external-link" size="size-3" />
+                        </a>
+                      </dd>
+                    </div>
+                  }
+                  <div class="flex justify-between gap-2">
+                    <dt class="text-muted-foreground">{{ i18n.t('common.contentHash') }}</dt>
+                    <dd><app-hash [value]="s.content_hash" /></dd>
+                  </div>
+                </dl>
+                <div class="mt-3 flex flex-wrap gap-1">
+                  @for (tag of s.metadata.tags; track tag) {
+                    <span class="badge badge-secondary"><bdi>#{{ tag }}</bdi></span>
+                  }
+                </div>
+                <div class="mt-3"><app-client-badges [clients]="s.metadata.clients" [status]="clientStatus()" /></div>
+              </div>
+            </section>
+            <section class="card gap-3">
+              <div class="card-header"><div class="card-title text-sm">{{ i18n.t('pr.checks') }}</div></div>
+              <div class="card-content space-y-2 text-sm">
+                <button type="button" class="flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 hover:bg-accent" (click)="tab.set('checks')">
+                  <span class="flex items-center gap-2"><app-icon [name]="checksFailed() ? 'x-circle' : 'check-circle'" [size]="checksFailed() ? 'size-4 text-destructive' : 'size-4 text-success'" /> {{ i18n.t('sub.validation') }}</span>
+                  @if (warnings()) {
+                    <span class="badge badge-warning">{{ warnings() }}</span>
+                  }
+                </button>
+                <button type="button" class="flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 hover:bg-accent" (click)="tab.set('checks')">
+                  <span class="flex items-center gap-2"><app-icon [name]="s.compatibility.portable ? 'shield-check' : 'alert-triangle'" [size]="s.compatibility.portable ? 'size-4 text-success' : 'size-4 text-warning'" /> {{ i18n.t('sub.compat') }}</span>
+                </button>
+              </div>
+            </section>
+          </aside>
+        </div>
+      }
+
+      @case ('changes') {
+        @if (compare.latest(); as c) {
+          <app-diff-viewer [compare]="c" />
+        } @else if (compare.error()) {
+          <app-error-box [message]="compareError()" />
+        } @else {
+          <div class="skeleton h-96"></div>
+        }
+      }
+      @case ('instructions') {
+        <div class="card max-w-4xl"><div class="card-content"><app-markdown [source]="body()" /></div></div>
+      }
+      @case ('files') {
+        <app-file-browser [files]="s.files" [basePath]="'/api/submissions/' + s.id + '/files'" [initial]="{ 'SKILL.md': s.skill_md }" />
+      }
+      @case ('checks') {
+        <div class="grid gap-6 lg:grid-cols-2">
+          <div>
+            <h2 class="mb-3 text-sm font-semibold">{{ i18n.t('sub.validation') }}</h2>
+            <app-validation-list [checks]="s.validation" />
+          </div>
+          <div>
+            <h2 class="mb-3 text-sm font-semibold">{{ i18n.t('sub.compat') }}</h2>
+            <div class="card"><div class="card-content"><app-compat-panel [compat]="s.compatibility" /></div></div>
+          </div>
+        </div>
+      }
+    }
+  </div>
+} @else if (!loadError()) {
+  <div class="skeleton h-96"></div>
+}

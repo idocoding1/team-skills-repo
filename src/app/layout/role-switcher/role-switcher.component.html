@@ -1,0 +1,10 @@
+<div class="flex items-center gap-2" [title]="i18n.t('shell.githubRoleTitle')">
+  <span class="badge badge-success"><app-icon name="shield-check" size="size-3" /> GitHub</span>
+  <span class="font-mono text-xs" dir="ltr">{{ role.user()?.username }}</span>
+  @if (role.user(); as u) {
+    <span class="badge" [class]="u.role === 'team_lead' ? 'badge-info' : 'badge-secondary'">{{ i18n.t('role.' + u.role) }}</span>
+  }
+  <button type="button" class="btn btn-ghost btn-sm btn-icon size-8" [attr.aria-label]="i18n.t('shell.signOut')" [title]="i18n.t('shell.signOut')" (click)="signOut()">
+    <app-icon name="log-out" />
+  </button>
+</div>

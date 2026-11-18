@@ -1,0 +1,11 @@
+<div class="flex flex-wrap gap-1">
+  @for (c of clients(); track c) {
+    @let verified = status()?.[c] === 'verified_static';
+    <span
+      class="badge"
+      [class]="verified ? 'badge-info' : 'badge-outline'"
+      [title]="i18n.t(verified ? 'client.verified' : 'client.declared')"
+      >{{ label(c) }}</span
+    >
+  }
+</div>

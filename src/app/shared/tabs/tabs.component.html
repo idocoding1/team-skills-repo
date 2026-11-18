@@ -1,0 +1,22 @@
+<div class="tabs-list" role="tablist" (keydown)="onKey($event)">
+  @for (tab of tabs(); track tab.id) {
+    <button
+      type="button"
+      role="tab"
+      class="tab"
+      [id]="'tab-' + tab.id"
+      [attr.aria-selected]="active() === tab.id"
+      [attr.aria-controls]="'panel-' + tab.id"
+      [tabIndex]="active() === tab.id ? 0 : -1"
+      (click)="active.set(tab.id)"
+    >
+      @if (tab.icon) {
+        <app-icon [name]="tab.icon" />
+      }
+      {{ tab.label }}
+      @if (tab.badge) {
+        <span class="badge badge-warning">{{ tab.badge }}</span>
+      }
+    </button>
+  }
+</div>

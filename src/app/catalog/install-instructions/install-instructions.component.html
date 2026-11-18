@@ -1,0 +1,49 @@
+@let n = name();
+<div class="space-y-5 text-sm">
+  <section class="space-y-2">
+    <h3 class="font-medium">{{ i18n.t('install.cliTitle') }}</h3>
+    <p class="text-muted-foreground">{{ i18n.t('install.cliDesc') }}</p>
+    @if (clients().includes('claude')) {
+      <app-copy-block [cmd]="'team-skills install ' + n + ' --client claude'" />
+    }
+    @if (clients().includes('codex')) {
+      <app-copy-block [cmd]="'team-skills install ' + n + ' --client codex'" />
+    }
+    @if (clients().length > 1) {
+      <app-copy-block [cmd]="'team-skills install ' + n + ' --client both --scope project'" />
+    }
+    <app-copy-block [cmd]="dryRun()" />
+  </section>
+  <section class="space-y-2">
+    <h3 class="font-medium">{{ i18n.t('install.locations') }}</h3>
+    <table class="w-full text-start text-xs">
+      <thead class="text-muted-foreground">
+        <tr class="border-b">
+          <th class="py-1.5 text-start">{{ i18n.t('install.client') }}</th>
+          <th class="text-start">{{ i18n.t('install.global') }}</th>
+          <th class="text-start">{{ i18n.t('install.project') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="border-b">
+          <td class="py-1.5">Claude Code</td>
+          <td><code>~/.claude/skills/{{ n }}/</code></td>
+          <td><code>.claude/skills/{{ n }}/</code></td>
+        </tr>
+        <tr>
+          <td class="py-1.5">Codex</td>
+          <td><code>~/.agents/skills/{{ n }}/</code></td>
+          <td><code>.agents/skills/{{ n }}/</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="space-y-2">
+    <h3 class="font-medium">{{ i18n.t('install.manual') }}</h3>
+    <p class="text-muted-foreground">
+      {{ i18n.t('install.manualDesc1') }} <code class="font-mono">{{ n }}/</code> {{ i18n.t('install.manualDesc2') }}
+      <code class="font-mono">--force</code>.
+    </p>
+    <app-copy-block [cmd]="'curl -OJ ' + apiUrl + '/api/skills/' + n + '/download'" />
+  </section>
+</div>

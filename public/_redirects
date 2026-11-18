@@ -1,0 +1,11 @@
+# Netlify rules (first match wins).
+# GitHub's sign-in endpoints send no CORS headers, so the browser calls them on this site and
+# Netlify forwards them to github.com: the same two rules as proxy.conf.json for `ng serve`.
+/login/device/code          https://github.com/login/device/code          200!
+/login/oauth/access_token   https://github.com/login/oauth/access_token   200!
+
+# The API (Express in a Netlify Function, see netlify/functions/api.ts).
+/api/*                      /.netlify/functions/api/:splat                200!
+
+# Single-page app: every other path loads the app.
+/*                          /index.html                                   200

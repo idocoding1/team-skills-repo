@@ -1,0 +1,5 @@
+@if (value()) {
+  <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs" [title]="value()">{{ short() }}</code>
+} @else {
+  <span class="text-muted-foreground">—</span>
+}

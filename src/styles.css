@@ -1,0 +1,183 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/* Dark mode = the `dark` class on <html>, set by ThemeService (default: follow the OS). */
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.6rem;
+  --badge-success-fg: oklch(0.45 0.12 155);
+  --badge-warning-fg: oklch(0.45 0.1 70);
+  --background: oklch(0.985 0.002 260);
+  --foreground: oklch(0.21 0.02 265);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.02 265);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.02 265);
+  --primary: oklch(0.51 0.2 268);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.96 0.006 265);
+  --secondary-foreground: oklch(0.25 0.02 265);
+  --muted: oklch(0.965 0.005 265);
+  --muted-foreground: oklch(0.52 0.02 265);
+  --accent: oklch(0.955 0.02 268);
+  --accent-foreground: oklch(0.3 0.08 268);
+  --destructive: oklch(0.58 0.22 27);
+  --success: oklch(0.6 0.15 155);
+  --warning: oklch(0.75 0.15 75);
+  --border: oklch(0.915 0.008 265);
+  --input: oklch(0.9 0.01 265);
+  --ring: oklch(0.51 0.2 268);
+  --sidebar: oklch(0.2 0.025 268);
+  --sidebar-foreground: oklch(0.86 0.015 268);
+  --sidebar-accent: oklch(0.28 0.04 268);
+}
+
+/* Dark theme: same tokens, applied when <html> has the `dark` class. */
+.dark {
+  --background: oklch(0.16 0.012 265);
+  --foreground: oklch(0.94 0.006 265);
+  --card: oklch(0.2 0.014 265);
+  --card-foreground: oklch(0.94 0.006 265);
+  --popover: oklch(0.22 0.014 265);
+  --popover-foreground: oklch(0.94 0.006 265);
+  --primary: oklch(0.66 0.17 268);
+  --primary-foreground: oklch(0.16 0.02 268);
+  --secondary: oklch(0.27 0.014 265);
+  --secondary-foreground: oklch(0.92 0.006 265);
+  --muted: oklch(0.25 0.012 265);
+  --muted-foreground: oklch(0.7 0.015 265);
+  --accent: oklch(0.28 0.04 268);
+  --accent-foreground: oklch(0.92 0.03 268);
+  --destructive: oklch(0.66 0.2 25);
+  --success: oklch(0.68 0.14 155);
+  --warning: oklch(0.78 0.14 75);
+  --border: oklch(0.3 0.014 265);
+  --input: oklch(0.34 0.016 265);
+  --ring: oklch(0.66 0.17 268);
+  --sidebar: oklch(0.13 0.016 268);
+  --sidebar-foreground: oklch(0.84 0.015 268);
+  --sidebar-accent: oklch(0.24 0.035 268);
+  --badge-success-fg: oklch(0.8 0.12 155);
+  --badge-warning-fg: oklch(0.85 0.11 80);
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  /* Geist has no Hebrew glyphs: Hebrew falls back to Segoe UI / Arial (Windows, macOS, Linux). */
+  --font-sans: "Geist Variable", "Segoe UI", "Arial Hebrew", Arial, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", Consolas, "Courier New", monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}
+
+/* Code, hashes, paths and commands always read left-to-right, also in Hebrew/RTL. */
+code, kbd, samp { direction: ltr; unicode-bidi: isolate; }
+/* Each line of a code block follows its own content: commands LTR, Hebrew lines RTL. */
+pre { direction: ltr; unicode-bidi: plaintext; text-align: start; }
+pre code { direction: inherit; unicode-bidi: normal; }
+.font-mono { unicode-bidi: isolate; }
+
+/* Rendered SKILL.md */
+.prose-skill { @apply text-sm leading-7 text-foreground; }
+.prose-skill h1 { @apply mt-2 mb-4 text-2xl font-semibold tracking-tight; }
+.prose-skill h2 { @apply mt-8 mb-3 border-b pb-1 text-lg font-semibold; }
+.prose-skill h3 { @apply mt-6 mb-2 text-base font-semibold; }
+.prose-skill p { @apply my-3; }
+.prose-skill ul { @apply my-3 list-disc ps-6; }
+.prose-skill ol { @apply my-3 list-decimal ps-6; }
+.prose-skill li { @apply my-1; }
+.prose-skill code { @apply rounded bg-muted px-1.5 py-0.5 font-mono text-[0.8em]; }
+.prose-skill pre { @apply my-4 overflow-x-auto rounded-lg bg-sidebar p-4 text-[0.8rem] leading-6 text-sidebar-foreground; }
+.dark .prose-skill pre { @apply border bg-background; }
+.prose-skill pre code { @apply bg-transparent p-0 text-inherit; }
+.prose-skill table { @apply my-4 w-full border-collapse text-start text-[0.8rem]; }
+.prose-skill th { @apply border-b-2 px-3 py-2 font-semibold; }
+.prose-skill td { @apply border-b px-3 py-2 align-top; }
+.prose-skill a { @apply text-primary underline underline-offset-2; }
+.prose-skill blockquote { @apply border-s-4 ps-4 text-muted-foreground; }
+
+/* ---- UI primitives (shadcn/ui-style, as plain CSS components) ---- */
+@layer components {
+  .card { @apply flex flex-col gap-4 rounded-xl border bg-card py-5 text-card-foreground shadow-xs; }
+  .card-header { @apply flex flex-col gap-1.5 px-5; }
+  .card-title { @apply leading-none font-semibold; }
+  .card-desc { @apply text-sm text-muted-foreground; }
+  .card-content { @apply px-5; }
+
+  .btn { @apply inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50; }
+  .btn-primary { @apply bg-primary text-primary-foreground shadow-sm hover:bg-primary/90; }
+  .btn-success { @apply bg-success text-white shadow-sm hover:bg-success/90; }
+  .btn-destructive { @apply bg-destructive text-white shadow-sm hover:bg-destructive/90; }
+  .btn-outline { @apply border bg-card shadow-xs hover:bg-accent hover:text-accent-foreground; }
+  .btn-ghost { @apply hover:bg-accent hover:text-accent-foreground; }
+  .btn-sm { @apply h-8 px-3 text-xs; }
+  .btn-lg { @apply h-10 px-6; }
+  .btn-icon { @apply size-9 p-0; }
+
+  .badge { @apply inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap; }
+  .badge-secondary { @apply border-transparent bg-secondary font-normal text-secondary-foreground; }
+  .badge-outline { @apply text-foreground; }
+  .badge-success { @apply border-success/30 bg-success/10 text-(--badge-success-fg); }
+  .badge-warning { @apply border-warning/40 bg-warning/15 text-(--badge-warning-fg); }
+  .badge-destructive { @apply border-destructive/30 bg-destructive/10 text-destructive; }
+  .badge-info { @apply border-primary/25 bg-primary/10 text-primary; }
+
+  .input { @apply h-9 w-full min-w-0 rounded-md border border-input bg-card px-3 py-1 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:opacity-50; }
+  .textarea { @apply min-h-20 w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30; }
+  .select { @apply h-9 w-full appearance-none rounded-md border border-input bg-card ps-3 pe-8 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30; }
+  .label { @apply flex items-center gap-2 text-sm leading-none font-medium select-none; }
+
+  .alert { @apply relative flex w-full gap-3 rounded-lg border px-4 py-3 text-sm; }
+  .alert-info { @apply border-primary/25 bg-primary/5; }
+  .alert-warning { @apply border-warning/50 bg-warning/10; }
+  .alert-destructive { @apply border-destructive/30 bg-destructive/5; }
+  .alert-title { @apply font-medium; }
+  .alert-desc { @apply text-muted-foreground; }
+
+  .tbl { @apply w-full caption-bottom text-sm; }
+  .tbl thead tr { @apply border-b; }
+  .tbl th { @apply h-10 px-3 text-start align-middle text-xs font-medium tracking-wide text-muted-foreground uppercase; }
+  .tbl tbody tr { @apply border-b transition-colors last:border-0 hover:bg-muted/50; }
+  .tbl td { @apply px-3 py-2.5 align-middle; }
+
+  .tabs-list { @apply inline-flex h-9 w-fit flex-wrap items-center rounded-lg bg-muted p-1 text-muted-foreground; }
+  .tab { @apply inline-flex h-full cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50; }
+  .tab[aria-selected="true"] { @apply bg-card text-foreground shadow-sm; }
+
+  .skeleton { @apply animate-pulse rounded-md bg-muted; }
+}

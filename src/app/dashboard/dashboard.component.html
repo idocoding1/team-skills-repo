@@ -1,0 +1,89 @@
+<app-page-header [title]="title()" [description]="i18n.t('dash.subtitle', { role: roleLabel() })">
+  <div class="flex gap-2">
+    <a routerLink="/skills" class="btn btn-outline"><app-icon name="boxes" /> {{ i18n.t('dash.explore') }}</a>
+    @if (role.isLead()) {
+      <a routerLink="/approvals" class="btn btn-primary"><app-icon name="clipboard-check" /> {{ i18n.t('dash.reviewQueue') }}</a>
+    } @else {
+      <a routerLink="/submit" class="btn btn-primary"><app-icon name="upload" /> {{ i18n.t('dash.submit') }}</a>
+    }
+  </div>
+</app-page-header>
+
+<app-error-box [message]="statsError()" />
+<div class="grid grid-cols-2 gap-4" [class]="role.isLead() ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
+  @for (tile of tiles(); track tile.label) {
+    <a [routerLink]="tile.href" class="block">
+      <div class="card h-full gap-2 py-4 transition-colors hover:border-primary/40">
+        <div class="card-content flex items-center justify-between">
+          <div>
+            <div class="text-xs text-muted-foreground">{{ tile.label }}</div>
+            <div class="mt-1 text-2xl font-semibold tabular-nums">
+              @if (tile.value !== undefined) {
+                {{ tile.value }}
+              } @else {
+                <div class="skeleton h-7 w-10"></div>
+              }
+            </div>
+          </div>
+          <div class="grid size-9 place-items-center rounded-lg bg-accent text-accent-foreground">
+            <app-icon [name]="tile.icon" />
+          </div>
+        </div>
+      </div>
+    </a>
+  }
+</div>
+
+<div class="mt-6 grid gap-6 lg:grid-cols-5">
+  <div class="card lg:col-span-3">
+    <div class="card-header flex-row items-center justify-between">
+      <div>
+        <div class="card-title">{{ i18n.t('dash.recent') }}</div>
+        <div class="card-desc mt-1.5">{{ i18n.t('dash.recentDesc') }}</div>
+      </div>
+      <a routerLink="/skills" class="btn btn-ghost btn-sm">
+        {{ i18n.t('common.allSkills') }} <app-icon name="arrow-right" size="size-4 rtl:rotate-180" />
+      </a>
+    </div>
+    <div class="card-content grid gap-3">
+      @for (s of recent(); track s.name) {
+        <app-skill-card [skill]="s" />
+      } @empty {
+        @for (i of [0, 1, 2]; track i) {
+          <div class="skeleton h-36"></div>
+        }
+      }
+    </div>
+  </div>
+  <div class="card lg:col-span-2">
+    <div class="card-header">
+      <div class="card-title">{{ i18n.t('dash.activity') }}</div>
+      <div class="card-desc">
+        {{ i18n.t('dash.auditTrail') }}
+        @if (stats.latest()?.head_commit; as head) {
+          · {{ i18n.t('dash.repoHead') }} <code class="font-mono text-xs">{{ head.slice(0, 7) }}</code>
+        }
+      </div>
+    </div>
+    <div class="card-content">
+      <ul class="divide-y">
+        @for (e of stats.latest()?.recent_activity ?? []; track e.id) {
+          <li class="flex items-start gap-3 py-2.5 text-sm">
+            <div class="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"></div>
+            <div class="min-w-0 flex-1">
+              <span class="font-medium">{{ e.actor ? short(e.actor.display_name) : i18n.t('dash.system') }}</span>
+              {{ ' ' }}<span class="text-muted-foreground">{{ action(e) }}</span>{{ ' ' }}
+              <span class="font-mono text-xs">{{ skillOf(e) }}{{ versionOf(e) ? ' v' + versionOf(e) : '' }}</span>
+              @if (commitOf(e); as sha) {
+                <span class="ms-2 inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
+                  <app-icon name="git-commit" size="size-3" />{{ sha.slice(0, 7) }}
+                </span>
+              }
+            </div>
+            <time class="shrink-0 text-xs text-muted-foreground">{{ i18n.date(e.created_at) }}</time>
+          </li>
+        }
+      </ul>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,157 @@
+<app-error-box [message]="error()" />
+@if (skill.latest(); as s) {
+  <a routerLink="/skills" class="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+    <app-icon name="arrow-left" size="size-4 rtl:rotate-180" /> {{ i18n.t('common.allSkills') }}
+  </a>
+  <div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <div class="max-w-3xl">
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="font-mono text-2xl font-semibold tracking-tight">{{ s.name }}</h1>
+        <app-status-badge status="approved_catalog" />
+        <span class="badge badge-outline"><bdi>v{{ s.selected_version }}</bdi></span>
+      </div>
+      <p class="mt-2 text-sm text-muted-foreground" [dir]="dir(s.description)">{{ s.description }}</p>
+      <div class="mt-3 flex flex-wrap gap-1">
+        @for (tag of s.tags; track tag) {
+          <span class="badge badge-secondary"><bdi>#{{ tag }}</bdi></span>
+        }
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      @if (s.versions.length > 1) {
+        <div class="relative">
+          <select class="select h-9 w-36" [attr.aria-label]="i18n.t('common.version')" (change)="version.set($any($event.target).value)">
+            @for (v of s.versions; track v.version) {
+              <option [value]="v.version" [selected]="v.version === s.selected_version">
+                v{{ v.version }}{{ v.version === s.version ? ' ' + i18n.t('detail.latest') : '' }}
+              </option>
+            }
+          </select>
+          <app-icon name="chevron-down" size="pointer-events-none absolute top-1/2 end-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        </div>
+      }
+      <button type="button" class="btn btn-primary" [disabled]="downloading()" (click)="download(s)">
+        <app-icon name="download" /> {{ downloading() ? i18n.t('detail.downloading') : i18n.t('detail.download') }}
+      </button>
+      @if (downloadError(); as err) {
+        <span class="text-xs text-destructive" role="alert">{{ err }}</span>
+      }
+    </div>
+  </div>
+
+  <div class="grid gap-6 lg:grid-cols-[1fr_300px]">
+    <div class="flex min-w-0 flex-col gap-4">
+      <app-tabs [tabs]="tabs()" [(active)]="tab" />
+      <div role="tabpanel" [id]="'panel-' + tab()" [attr.aria-labelledby]="'tab-' + tab()">
+        @switch (tab()) {
+          @case ('instructions') {
+            <div class="card"><div class="card-content"><app-markdown [source]="s.body" /></div></div>
+          }
+          @case ('files') {
+            <app-file-browser [files]="s.files" [basePath]="'/api/skills/' + s.name + '/files'" [initial]="{ 'SKILL.md': s.skill_md }" />
+          }
+          @case ('install') {
+            <div class="card"><div class="card-content"><app-install-instructions [name]="s.name" [clients]="s.clients" /></div></div>
+          }
+          @case ('history') {
+            <div class="space-y-6">
+              <div class="card">
+                <div class="card-header"><div class="card-title text-sm">{{ i18n.t('detail.versions') }}</div></div>
+                <div class="card-content relative overflow-x-auto">
+                  <table class="tbl">
+                    <thead>
+                      <tr>
+                        <th>{{ i18n.t('common.version') }}</th>
+                        <th>{{ i18n.t('common.commit') }}</th>
+                        <th>{{ i18n.t('common.contentHash') }}</th>
+                        <th>{{ i18n.t('detail.size') }}</th>
+                        <th>{{ i18n.t('detail.published') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (v of s.versions; track v.version) {
+                        <tr>
+                          <td class="font-medium">
+                            <bdi>v{{ v.version }}</bdi>
+                            @if (v.changelog) {
+                              <div class="text-xs font-normal text-muted-foreground" [dir]="dir(v.changelog)">{{ v.changelog }}</div>
+                            }
+                          </td>
+                          <td>
+                            <span class="inline-flex items-center gap-1 font-mono text-xs">
+                              <app-icon name="git-commit" size="size-3" />{{ v.commit_sha.slice(0, 10) }}
+                            </span>
+                          </td>
+                          <td><app-hash [value]="v.content_hash" /></td>
+                          <td class="text-xs">{{ i18n.t('detail.files_n', { n: v.file_count }) }} · <bdi>{{ bytes(v.size_bytes) }}</bdi></td>
+                          <td class="text-xs">{{ i18n.date(v.published_at) }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-header"><div class="card-title text-sm">{{ i18n.t('detail.approvalHistory') }}</div></div>
+                <div class="card-content">
+                  <ul class="space-y-3">
+                    @for (h of s.approval_history; track $index) {
+                      <li class="rounded-lg border p-3 text-sm">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="badge" [class]="h.decision === 'approved' ? 'badge-success' : 'badge-destructive'">
+                            {{ i18n.t(h.decision === 'approved' ? 'common.approved' : 'common.rejected') }}
+                          </span>
+                          <span class="font-medium"><bdi>v{{ h.version }}</bdi></span>
+                          <span class="text-muted-foreground">
+                            {{ i18n.t('detail.byReviewer', { reviewer: h.reviewer, submitter: h.submitted_by }) }}
+                          </span>
+                          <span class="ms-auto text-xs text-muted-foreground">{{ i18n.date(h.created_at) }}</span>
+                        </div>
+                        @if (h.comment) {
+                          <p class="mt-1.5 text-muted-foreground" [dir]="dir(h.comment)">“{{ h.comment }}”</p>
+                        }
+                      </li>
+                    }
+                  </ul>
+                </div>
+              </div>
+            </div>
+          }
+        }
+      </div>
+    </div>
+
+    <aside class="space-y-4">
+      <div class="card gap-3">
+        <div class="card-header"><div class="card-title text-sm">{{ i18n.t('detail.details') }}</div></div>
+        <div class="card-content">
+          <dl class="space-y-2 text-sm">
+            @for (m of meta(); track m[0]) {
+              <div class="flex justify-between gap-2">
+                <dt class="text-muted-foreground">{{ m[0] }}</dt>
+                <dd class="text-end font-medium"><bdi>{{ m[1] }}</bdi></dd>
+              </div>
+            }
+            <div class="flex justify-between gap-2">
+              <dt class="text-muted-foreground">{{ i18n.t('common.commit') }}</dt>
+              <dd class="font-mono text-xs">{{ selected()?.commit_sha?.slice(0, 10) }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-muted-foreground">{{ i18n.t('common.hash') }}</dt>
+              <dd><app-hash [value]="selected()?.content_hash" /></dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+      <div class="card gap-3">
+        <div class="card-header"><div class="card-title text-sm">{{ i18n.t('detail.compat') }}</div></div>
+        <div class="card-content space-y-3">
+          <app-client-badges [clients]="s.clients" [status]="s.client_status" />
+          <app-compat-panel [compat]="s.compatibility" />
+        </div>
+      </div>
+    </aside>
+  </div>
+} @else if (!error()) {
+  <div class="skeleton h-96"></div>
+}

@@ -1,0 +1,266 @@
+@let c = compare();
+<!-- Summary bar -->
+<div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card px-3 py-2 text-sm">
+  @if (files().length) {
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm btn-icon size-8"
+      [class.bg-accent]="showTree()"
+      [attr.aria-pressed]="showTree()"
+      [title]="i18n.t('diff.toggleTree')"
+      [attr.aria-label]="i18n.t('diff.toggleTree')"
+      (click)="showTree.set(!showTree())"
+    >
+      <app-icon name="folder-tree" />
+    </button>
+  }
+  <div class="flex items-center gap-2">
+    <app-icon name="file-diff" size="size-4 text-muted-foreground" />
+    @if (c.base_version) {
+      <span class="text-muted-foreground">{{ i18n.t('diff.comparing') }}</span>
+      <span class="badge badge-outline font-mono" dir="ltr">v{{ c.base_version }}</span>
+      <app-icon name="arrow-right" size="size-3.5 text-muted-foreground rtl:rotate-180" />
+      <span class="badge badge-info font-mono" dir="ltr">v{{ c.head_version }}</span>
+    } @else {
+      <span>{{ i18n.t('diff.newSkill') }}</span>
+    }
+  </div>
+  <div class="flex items-center gap-3 text-xs">
+    <span class="text-muted-foreground">{{ i18n.t('diff.filesChanged', { n: files().length }) }}</span>
+    <span class="font-mono font-semibold text-(--badge-success-fg)" dir="ltr">+{{ totals().add }}</span>
+    <span class="font-mono font-semibold text-destructive" dir="ltr">−{{ totals().del }}</span>
+    @if (files().length) {
+      <span class="text-muted-foreground">· {{ i18n.t('diff.viewedCount', { done: viewedCount(), total: files().length }) }}</span>
+    }
+  </div>
+  @if (!isNew()) {
+  <div class="ms-auto inline-flex rounded-md border p-0.5" role="group">
+    <button
+      type="button"
+      class="btn btn-sm h-7 gap-1.5 px-2.5"
+      [class]="view() === 'unified' ? 'bg-accent text-accent-foreground' : 'btn-ghost'"
+      [attr.aria-pressed]="view() === 'unified'"
+      (click)="setView('unified')"
+    >
+      <app-icon name="rows" size="size-3.5" /> {{ i18n.t('diff.unified') }}
+    </button>
+    <button
+      type="button"
+      class="btn btn-sm h-7 gap-1.5 px-2.5"
+      [class]="view() === 'split' ? 'bg-accent text-accent-foreground' : 'btn-ghost'"
+      [attr.aria-pressed]="view() === 'split'"
+      (click)="setView('split')"
+    >
+      <app-icon name="columns" size="size-3.5" /> {{ i18n.t('diff.split') }}
+    </button>
+  </div>
+  }
+</div>
+
+<!-- Metadata changes -->
+@if (c.metadata.length) {
+  <div class="mb-4 overflow-hidden rounded-lg border bg-card">
+    <div class="border-b bg-muted/50 px-4 py-2 text-sm font-medium">{{ i18n.t('diff.metadata') }}</div>
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th>{{ i18n.t('diff.field') }}</th>
+          <th>{{ i18n.t('diff.before') }}</th>
+          <th>{{ i18n.t('diff.after') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (m of c.metadata; track m.field) {
+          <tr>
+            <td class="font-medium whitespace-nowrap">{{ fieldLabel(m.field) }}</td>
+            <td><span class="rounded bg-destructive/10 px-1 line-through decoration-destructive/50" dir="auto">{{ m.old || '—' }}</span></td>
+            <td><span class="rounded bg-success/15 px-1" dir="auto">{{ m.new || '—' }}</span></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+@if (!files().length) {
+  <div class="rounded-xl border bg-card p-6 text-center text-sm text-muted-foreground">
+    {{ i18n.t('diff.noChanges', { base: c.base_version ?? '' }) }}
+  </div>
+} @else {
+  <div class="grid gap-4" [class]="showTree() ? 'lg:grid-cols-[260px_minmax(0,1fr)]' : ''">
+    <!-- File tree (left, like Bitbucket's Files changed tab) -->
+    @if (showTree()) {
+    <nav class="self-start overflow-hidden rounded-lg border bg-card lg:sticky lg:top-18" [attr.aria-label]="i18n.t('diff.files')">
+      <div class="border-b px-3 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {{ i18n.t('diff.files') }} ({{ files().length }})
+      </div>
+      <ul class="max-h-[calc(100vh-10rem)] overflow-auto py-1 text-sm" dir="ltr">
+        @for (f of files(); track f.path; let i = $index) {
+          <li>
+            <button
+              type="button"
+              class="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-start hover:bg-accent"
+              [class.opacity-60]="viewed().has(f.path)"
+              (click)="jump(i, f.path)"
+              [title]="f.path"
+            >
+              <span class="grid size-4 shrink-0 place-items-center rounded border text-[10px] font-bold" [class]="status(f).cls">{{ status(f).letter }}</span>
+              <span class="min-w-0 flex-1 truncate font-mono text-xs">
+                @if (f.dir) {
+                  <span class="text-muted-foreground">{{ f.dir }}/</span>
+                }{{ f.name }}
+              </span>
+              <span class="shrink-0 font-mono text-[11px]">
+                @if (f.diff.additions) {
+                  <span class="text-(--badge-success-fg)">+{{ f.diff.additions }}</span>
+                }
+                @if (f.diff.deletions) {
+                  <span class="ms-1 text-destructive">−{{ f.diff.deletions }}</span>
+                }
+              </span>
+            </button>
+          </li>
+        }
+      </ul>
+      @if (unchanged().length) {
+        <div class="border-t px-3 py-2 text-xs text-muted-foreground">{{ i18n.t('diff.unchanged', { n: unchanged().length }) }}</div>
+      }
+    </nav>
+    }
+
+    <!-- Files -->
+    <div class="flex min-w-0 flex-col gap-4">
+      @for (f of files(); track f.path; let i = $index) {
+        @let open = !collapsed().has(f.path);
+        <section [id]="'diff-file-' + i" class="scroll-mt-32 overflow-clip rounded-lg border bg-card">
+          <header class="sticky top-14 z-10 flex items-center gap-2 border-b bg-muted/80 px-3 py-2 backdrop-blur" dir="ltr">
+            <button
+              type="button"
+              class="grid size-6 cursor-pointer place-items-center rounded hover:bg-accent"
+              [attr.aria-expanded]="open"
+              [attr.aria-label]="i18n.t('diff.toggleFile', { path: f.path })"
+              (click)="toggleCollapsed(f.path)"
+            >
+              <app-icon [name]="open ? 'chevron-down' : 'chevron-right'" size="size-4" />
+            </button>
+            <span class="rounded border px-1.5 text-[11px] font-medium" [class]="status(f).cls">{{ i18n.t(status(f).label) }}</span>
+            <span class="min-w-0 flex-1 truncate font-mono text-xs font-medium">{{ f.path }}</span>
+            <span class="font-mono text-xs text-(--badge-success-fg)">+{{ f.diff.additions }}</span>
+            <span class="font-mono text-xs text-destructive">−{{ f.diff.deletions }}</span>
+            <span class="flex gap-px" aria-hidden="true">
+              @for (b of bar(f.diff); track $index) {
+                <span class="size-2 rounded-[1px]" [class]="b"></span>
+              }
+            </span>
+            <label class="ms-2 flex cursor-pointer items-center gap-1.5 rounded border bg-card px-2 py-0.5 text-xs select-none">
+              <input type="checkbox" class="accent-primary" [checked]="viewed().has(f.path)" (change)="markViewed(f.path, $any($event.target).checked)" />
+              {{ i18n.t('diff.viewed') }}
+            </label>
+          </header>
+
+          @if (open) {
+            <div class="overflow-x-auto">
+              @if (!f.diff.lines.length) {
+                <div class="px-4 py-3 text-xs text-muted-foreground">{{ i18n.t('diff.emptyFile') }}</div>
+              } @else if (isNew()) {
+                <!-- New skill: nothing to compare against, so one pane with the file as submitted -->
+                <table class="w-full border-collapse font-mono text-xs leading-5" dir="ltr">
+                  <colgroup>
+                    <col class="w-11" />
+                    <col />
+                  </colgroup>
+                  <tbody>
+                    @for (l of f.diff.lines; track $index) {
+                      <tr>
+                        <td class="border-e bg-muted/50 px-2 text-end align-top text-muted-foreground select-none">{{ l.newNo }}</td>
+                        <td class="px-3 break-words whitespace-pre-wrap [unicode-bidi:plaintext]">{{ l.text }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              } @else if (view() === 'unified') {
+                <table class="w-full border-collapse font-mono text-xs leading-5" dir="ltr">
+                  <colgroup>
+                    <col class="w-11" />
+                    <col class="w-11" />
+                    <col class="w-5" />
+                    <col />
+                  </colgroup>
+                  <tbody>
+                    @for (r of unifiedRows().get(f.path); track $index) {
+                      @if (r.type === 'gap') {
+                        <tr class="bg-primary/5 text-muted-foreground">
+                          <td colspan="2" class="border-e border-primary/10 text-center">
+                            @if (r.lines.length) {
+                              <button type="button" class="w-full cursor-pointer py-0.5 text-primary hover:bg-primary/10" [title]="i18n.t('diff.expand')" (click)="expand(f.path, r.id)">
+                                <app-icon name="unfold" size="mx-auto size-3.5" />
+                              </button>
+                            }
+                          </td>
+                          <td colspan="2" class="px-2 py-0.5">
+                            <span>{{ r.header }}</span>
+                            @if (r.lines.length) {
+                              <button type="button" class="ms-3 cursor-pointer text-primary hover:underline" (click)="expand(f.path, r.id)">
+                                {{ i18n.t('diff.showHidden', { n: r.lines.length }) }}
+                              </button>
+                            }
+                          </td>
+                        </tr>
+                      } @else {
+                        <tr [class]="lineBg(r.type)">
+                          <td class="border-e px-2 text-end align-top text-muted-foreground select-none" [class]="gutterBg(r.type)">{{ r.oldNo }}</td>
+                          <td class="border-e px-2 text-end align-top text-muted-foreground select-none" [class]="gutterBg(r.type)">{{ r.newNo }}</td>
+                          <td class="text-center align-top select-none" [class]="signColor(r.type)">{{ sign(r.type) }}</td>
+                          <td class="pe-4 break-words whitespace-pre-wrap [unicode-bidi:plaintext]">@for (s of r.segments; track $index) {<span [class]="segClass(r.type, s)">{{ s.text }}</span>}</td>
+                        </tr>
+                      }
+                    }
+                  </tbody>
+                </table>
+              } @else {
+                <table class="w-full table-fixed border-collapse font-mono text-xs leading-5" dir="ltr">
+                  <colgroup>
+                    <col class="w-11" />
+                    <col />
+                    <col class="w-11" />
+                    <col />
+                  </colgroup>
+                  <tbody>
+                    @for (r of splitRows().get(f.path); track $index) {
+                      @if (r.type === 'gap') {
+                        <tr class="bg-primary/5 text-muted-foreground">
+                          <td class="border-e border-primary/10 text-center">
+                            @if (r.lines.length) {
+                              <button type="button" class="w-full cursor-pointer py-0.5 text-primary hover:bg-primary/10" [title]="i18n.t('diff.expand')" (click)="expand(f.path, r.id)">
+                                <app-icon name="unfold" size="mx-auto size-3.5" />
+                              </button>
+                            }
+                          </td>
+                          <td colspan="3" class="px-2 py-0.5">
+                            <span>{{ r.header }}</span>
+                            @if (r.lines.length) {
+                              <button type="button" class="ms-3 cursor-pointer text-primary hover:underline" (click)="expand(f.path, r.id)">
+                                {{ i18n.t('diff.showHidden', { n: r.lines.length }) }}
+                              </button>
+                            }
+                          </td>
+                        </tr>
+                      } @else {
+                        <tr>
+                          <td class="border-e px-2 text-end align-top text-muted-foreground select-none" [class]="cellGutter(r.left)">{{ r.left.no }}</td>
+                          <td class="border-e px-2 break-words whitespace-pre-wrap [unicode-bidi:plaintext]" [class]="cellBg(r.left)">@for (s of r.left.segments; track $index) {<span [class]="segClass(r.left.type, s)">{{ s.text }}</span>}</td>
+                          <td class="border-e px-2 text-end align-top text-muted-foreground select-none" [class]="cellGutter(r.right)">{{ r.right.no }}</td>
+                          <td class="px-2 break-words whitespace-pre-wrap [unicode-bidi:plaintext]" [class]="cellBg(r.right)">@for (s of r.right.segments; track $index) {<span [class]="segClass(r.right.type, s)">{{ s.text }}</span>}</td>
+                        </tr>
+                      }
+                    }
+                  </tbody>
+                </table>
+              }
+            </div>
+          }
+        </section>
+      }
+    </div>
+  </div>
+}

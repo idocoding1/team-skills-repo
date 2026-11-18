@@ -1,0 +1,88 @@
+<div class="flex min-h-screen flex-col bg-background">
+  <div class="flex justify-end gap-2 p-4">
+    <button
+      type="button"
+      class="btn btn-outline btn-sm btn-icon size-8"
+      [attr.aria-label]="i18n.t(theme.isDark() ? 'theme.toLight' : 'theme.toDark')"
+      (click)="theme.toggle()"
+    >
+      <app-icon [name]="theme.isDark() ? 'sun' : 'moon'" />
+    </button>
+    <button
+      type="button"
+      class="btn btn-outline btn-sm"
+      [attr.aria-label]="i18n.t('lang.switchLabel')"
+      (click)="i18n.setLocale(i18n.locale() === 'he' ? 'en' : 'he')"
+    >
+      <app-icon name="languages" /> {{ i18n.t('lang.switchTo') }}
+    </button>
+  </div>
+
+  <main class="flex flex-1 items-start justify-center px-4 pt-[8vh] pb-12">
+    <div class="w-full max-w-md space-y-6">
+      <div class="flex flex-col items-center gap-3 text-center">
+        <div class="grid size-11 place-items-center rounded-lg bg-primary text-sm font-bold text-white">TS</div>
+        <div>
+          <h1 class="text-xl font-semibold">{{ i18n.t('signIn.title') }}</h1>
+          <p class="text-sm text-muted-foreground">{{ i18n.t('signIn.subtitle') }}</p>
+        </div>
+      </div>
+
+      @if (device(); as d) {
+        <div class="card" aria-live="polite">
+          <div class="card-content space-y-4 text-center">
+            <p class="text-sm text-muted-foreground">{{ i18n.t('signIn.enterCode') }}</p>
+            <button
+              type="button"
+              class="mx-auto flex cursor-pointer items-center gap-3 rounded-lg border bg-muted/40 px-5 py-3 font-mono text-2xl font-semibold tracking-widest hover:bg-accent"
+              dir="ltr"
+              [title]="i18n.t('signIn.copy')"
+              (click)="copyCode(d.user_code)"
+            >
+              {{ d.user_code }}
+              <app-icon [name]="copied() ? 'check' : 'copy'" size="size-4 text-muted-foreground" />
+            </button>
+            <a class="btn btn-primary w-full" [href]="d.verification_uri" target="_blank" rel="noreferrer">
+              <app-icon name="external-link" /> {{ i18n.t('signIn.openGitHub') }}
+            </a>
+            <p class="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <app-icon name="rotate-cw" size="size-3 animate-spin" /> {{ i18n.t('signIn.waiting') }}
+            </p>
+            <button type="button" class="btn btn-ghost btn-sm" (click)="cancel()">{{ i18n.t('signIn.cancel') }}</button>
+          </div>
+        </div>
+      } @else {
+        <div class="card">
+          <div class="card-content space-y-4">
+            @if (canSignIn) {
+              <button type="button" class="btn btn-primary btn-lg w-full" [disabled]="busy()" (click)="signInWithGitHub()">
+                <app-icon name="log-in" /> {{ busy() ? i18n.t('signIn.checking') : i18n.t('signIn.withGitHub') }}
+              </button>
+              <p class="text-center text-xs text-muted-foreground">{{ i18n.t('signIn.withGitHubHint') }}</p>
+            } @else {
+              <div class="alert alert-warning" role="status">
+                <app-icon name="alert-triangle" size="mt-0.5 size-4 text-warning" />
+                <div>
+                  <div class="alert-title">{{ i18n.t('signIn.notConfigured') }}</div>
+                  <div class="alert-desc">
+                    {{ i18n.t('signIn.notConfiguredDesc') }} <code class="font-mono" dir="ltr">TEAM_SKILLS_GITHUB_CLIENT_ID</code>
+                  </div>
+                </div>
+              </div>
+            }
+            @if (error(); as err) {
+              <div class="alert alert-destructive" role="alert">
+                <app-icon name="x-circle" size="mt-0.5 size-4 text-destructive" />
+                <div class="alert-desc break-words">{{ err }}</div>
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="space-y-2 text-center text-sm text-muted-foreground">
+        <p>{{ i18n.t('signIn.howItWorks') }}</p>
+      </div>
+    </div>
+  </main>
+</div>

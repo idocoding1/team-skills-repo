@@ -1,0 +1,159 @@
+<app-page-header [title]="i18n.t('settings.title')" [description]="i18n.t('settings.desc')" />
+<div class="grid gap-6 lg:grid-cols-2">
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title flex items-center gap-2 text-base"><app-icon name="languages" /> {{ i18n.t('settings.language') }}</div>
+      <div class="card-desc">{{ i18n.t('settings.languageDesc') }}</div>
+    </div>
+    <div class="card-content grid grid-cols-2 gap-2">
+      @for (l of languages; track l.value) {
+        <button
+          type="button"
+          class="cursor-pointer rounded-lg border p-3 text-start transition-colors hover:bg-accent"
+          [class.border-primary]="i18n.locale() === l.value"
+          [class.bg-accent]="i18n.locale() === l.value"
+          [attr.aria-pressed]="i18n.locale() === l.value"
+          (click)="i18n.setLocale(l.value)"
+        >
+          <div class="text-sm font-medium" [dir]="l.dir">{{ l.label }}</div>
+          <div class="text-xs text-muted-foreground" [dir]="l.dir">{{ l.hint }}</div>
+        </button>
+      }
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title flex items-center gap-2 text-base"><app-icon [name]="theme.isDark() ? 'moon' : 'sun'" /> {{ i18n.t('settings.theme') }}</div>
+      <div class="card-desc">{{ i18n.t('settings.themeDesc') }}</div>
+    </div>
+    <div class="card-content grid grid-cols-3 gap-2">
+      @for (t of themes; track t.value) {
+        <button
+          type="button"
+          class="flex cursor-pointer flex-col items-start gap-1.5 rounded-lg border p-3 text-start transition-colors hover:bg-accent"
+          [class.border-primary]="theme.mode() === t.value"
+          [class.bg-accent]="theme.mode() === t.value"
+          [attr.aria-pressed]="theme.mode() === t.value"
+          (click)="theme.setMode(t.value)"
+        >
+          <app-icon [name]="t.icon" />
+          <span class="text-sm font-medium">{{ i18n.t(t.label) }}</span>
+          @if (t.value === 'system') {
+            <span class="text-xs text-muted-foreground">{{ i18n.t('theme.systemHint') }}</span>
+          }
+        </button>
+      }
+    </div>
+  </div>
+
+  <div class="card lg:row-span-2">
+    <div class="card-header">
+      <div class="card-title text-base">{{ i18n.t('settings.roleTitle') }}</div>
+      <div class="card-desc">{{ i18n.t('settings.roleDesc') }}</div>
+    </div>
+    <div class="card-content space-y-4">
+      @if (role.githubMode) {
+        <div class="alert alert-info">
+          <app-icon name="shield-check" size="mt-0.5 size-4 text-success" />
+          <div>
+            <div class="alert-title">{{ i18n.t('settings.ghIdentityTitle', { login: role.username() ?? '' }) }}</div>
+            <div class="alert-desc">{{ i18n.t('settings.ghIdentityDesc') }}</div>
+          </div>
+        </div>
+      } @else {
+      <div class="alert alert-warning">
+        <app-icon name="shield-alert" size="mt-0.5 size-4 text-warning" />
+        <div>
+          <div class="alert-title">{{ i18n.t('settings.simTitle') }}</div>
+          <div class="alert-desc">
+            {{ i18n.t('settings.simDesc1') }} <code class="font-mono">X-Demo-User</code>{{ i18n.t('settings.simDesc2') }}
+          </div>
+        </div>
+      </div>
+      }
+      <div class="space-y-2">
+        @for (u of role.users(); track u.username) {
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center justify-between rounded-lg border p-3 text-start transition-colors hover:bg-accent"
+            [class.border-primary]="role.user()?.username === u.username"
+            [class.bg-accent]="role.user()?.username === u.username"
+            [attr.aria-pressed]="role.user()?.username === u.username"
+            [disabled]="role.githubMode"
+            (click)="role.setUsername(u.username)"
+          >
+            <div>
+              <div class="text-sm font-medium">{{ short(u.display_name) }}</div>
+              <div class="font-mono text-xs text-muted-foreground">{{ u.username }}</div>
+            </div>
+            <span class="badge" [class]="u.role === 'team_lead' ? 'badge-info' : 'badge-secondary'">{{ i18n.t('role.' + u.role) }}</span>
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><div class="card-title text-base">{{ i18n.t('settings.env') }}</div></div>
+    <div class="card-content">
+      <dl class="space-y-3 text-sm">
+        <div>
+          <dt class="text-muted-foreground">API</dt>
+          <dd class="flex items-center gap-2">
+            <code class="font-mono">{{ apiUrl }}</code>
+            @if (health.latest()?.status === 'ok') {
+              <span class="badge badge-success">{{ i18n.t('settings.ok') }}</span>
+            } @else {
+              <span class="badge badge-destructive">{{ i18n.t('settings.unreachable') }}</span>
+            }
+          </dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">{{ i18n.t('settings.repo') }}</dt>
+          <dd><code class="font-mono text-xs break-all">{{ health.latest()?.skills_repo ?? '—' }}</code></dd>
+        </div>
+      </dl>
+      @if (!backend) {
+        <a class="btn btn-outline btn-sm mt-4" [href]="apiUrl + '/docs'" target="_blank" rel="noreferrer">{{ i18n.t('settings.docs') }}</a>
+      }
+    </div>
+  </div>
+
+  <div class="card lg:col-span-2">
+    <div class="card-header">
+      <div class="card-title flex items-center gap-2 text-base"><app-icon name="git-commit" /> {{ i18n.t('settings.ghTitle') }}</div>
+      <div class="card-desc">{{ i18n.t('settings.ghDesc') }}</div>
+    </div>
+    <div class="card-content space-y-4">
+      <dl class="grid gap-3 text-sm md:grid-cols-2">
+        <div>
+          <dt class="text-muted-foreground">{{ i18n.t('settings.ghRepo') }}</dt>
+          <dd><code class="font-mono" dir="ltr">{{ repo() }}</code></dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">{{ i18n.t('settings.ghAccount') }}</dt>
+          <dd>
+            @if (role.githubMode) {
+              <span class="font-mono" dir="ltr">{{ role.username() }}</span>
+            } @else {
+              <span class="text-muted-foreground">{{ i18n.t('settings.ghNotSignedIn') }}</span>
+            }
+          </dd>
+        </div>
+      </dl>
+      <div class="flex flex-wrap items-center gap-2">
+        @if (role.githubMode) {
+          <button type="button" class="btn btn-outline btn-sm" (click)="signOut()"><app-icon name="log-out" /> {{ i18n.t('shell.signOut') }}</button>
+          <span class="badge badge-success">{{ i18n.t('settings.ghOn') }}</span>
+        } @else {
+          <button type="button" class="btn btn-primary btn-sm" (click)="signOut()"><app-icon name="log-in" /> {{ i18n.t('signIn.withGitHub') }}</button>
+          <span class="badge badge-secondary">{{ i18n.t('settings.ghOff') }}</span>
+        }
+        <a class="btn btn-ghost btn-sm" [href]="'https://github.com/' + repo()" target="_blank" rel="noreferrer">
+          <app-icon name="external-link" /> {{ i18n.t('settings.ghOpenRepo') }}
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
