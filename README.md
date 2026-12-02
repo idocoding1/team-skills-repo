@@ -71,10 +71,11 @@ access within a minute.
 ## Stars
 
 Like stars on GitHub: anyone on the team can star a skill (★ Star on its page) and unstar it again,
-cards show the count, and Explore can sort by **Most starred**. A skill's first star opens a locked
+cards show the count, and Explore can sort by **Most starred**. A skill's first star opens a
 tracking issue `★ <name>` in the skills repository (label `skill-stars`); each star is one person's 👍
 reaction on it, made with their own GitHub account, so there is one per person and no commits. Counts
-are re-read every 30 seconds. Do not close or edit these issues.
+are re-read every 30 seconds. Do not close, edit or lock these issues (GitHub refuses reactions made
+through an app on a locked issue; the app unlocks one it finds locked).
 
 Formats (ZIP layout, metadata, approval records, limits): [docs/metadata-format.md](docs/metadata-format.md).
 Compatibility checks: [docs/compatibility.md](docs/compatibility.md).

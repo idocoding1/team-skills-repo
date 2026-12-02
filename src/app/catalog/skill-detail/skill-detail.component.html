@@ -22,14 +22,21 @@
         <div class="inline-flex h-9 items-stretch overflow-hidden rounded-md border bg-card shadow-xs" [title]="i18n.tn('stars.count', st.stars)">
           <button
             type="button"
-            class="inline-flex cursor-pointer items-center gap-1.5 px-3 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-60"
+            class="group inline-flex cursor-pointer items-center gap-1.5 px-3 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-60"
             [attr.aria-pressed]="st.starred"
             [attr.aria-label]="i18n.t(st.starred ? 'stars.unstarAria' : 'stars.starAria', { name: s.name })"
+            [title]="i18n.t(st.starred ? 'stars.unstarHint' : 'stars.starHint')"
             [disabled]="starBusy()"
             (click)="toggleStar(s.name)"
           >
             <app-icon name="star" [size]="st.starred ? 'size-4 text-amber-500 [&>svg]:fill-current' : 'size-4'" />
-            {{ i18n.t(st.starred ? 'stars.starred' : 'stars.star') }}
+            @if (st.starred) {
+              <!-- "Starred" at rest; "Unstar" while hovered or focused, so removing the star is obvious. -->
+              <span class="group-hover:hidden group-focus-visible:hidden">{{ i18n.t('stars.starred') }}</span>
+              <span class="hidden group-hover:inline group-focus-visible:inline">{{ i18n.t('stars.unstar') }}</span>
+            } @else {
+              {{ i18n.t('stars.star') }}
+            }
           </button>
           <span class="flex min-w-9 items-center justify-center border-s bg-muted/50 px-2.5 text-sm font-semibold tabular-nums" aria-live="polite">
             {{ st.stars }}

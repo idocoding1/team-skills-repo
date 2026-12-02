@@ -572,17 +572,21 @@ export class MockDb {
     const writer = userGh ?? this.gh;
     try {
       await this.syncStars(true);
-      let issue = this.starIssues.get(name)?.issue;
+      const tracked = this.starIssues.get(name);
+      let issue = tracked?.issue;
       if (!issue) {
         if (!on) return { stars: 0, starred: false };
         issue = await this.appGh.createStarIssue(name);
+      } else if (tracked?.locked) {
+        await this.appGh.unlockIssue(issue);
+        tracked.locked = false;
       }
       if (on) await writer.addStar(issue);
       else await writer.removeStar(issue, user.username);
       // GitHub's list may lag a moment behind the change just made: trust the change for this user.
       const others = (await this.gh.listStars(issue)).filter((s) => s.login.toLowerCase() !== me).length;
       const stars = others + (on ? 1 : 0);
-      this.starIssues.set(name, { name, issue, count: stars });
+      this.starIssues.set(name, { name, issue, count: stars, locked: false });
       return { stars, starred: on };
     } catch (e) {
       if (e instanceof ApiError) throw e;

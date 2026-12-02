@@ -132,6 +132,8 @@ export interface StarIssue {
   name: string;
   issue: number;
   count: number;
+  /** GitHub refuses reactions made through an app on a locked issue; such issues are unlocked first. */
+  locked?: boolean;
 }
 
 /** One person's star: the reaction id is needed to remove it. */
@@ -666,6 +668,7 @@ export class GitHubClient {
           number: number;
           body: string | null;
           pull_request?: unknown;
+          locked?: boolean;
           reactions?: Record<string, number>;
         }[]
       >(
@@ -675,7 +678,12 @@ export class GitHubClient {
       for (const i of issues) {
         const name = STAR_MARKER_RE.exec(i.body ?? '')?.[1];
         if (!name || i.pull_request || found.has(name)) continue;
-        found.set(name, { name, issue: i.number, count: i.reactions?.[STAR_REACTION] ?? 0 });
+        found.set(name, {
+          name,
+          issue: i.number,
+          count: i.reactions?.[STAR_REACTION] ?? 0,
+          locked: !!i.locked,
+        });
       }
       if (issues.length < 100) break;
     }
@@ -683,8 +691,9 @@ export class GitHubClient {
   }
 
   /**
-   * Opens a skill's tracking issue (once, on its first star) and locks it, so it holds reactions
-   * and no discussion. If someone else opened one at the same moment, the older one is kept.
+   * Opens a skill's tracking issue (once, on its first star). It is not locked: GitHub refuses
+   * reactions made through an app on a locked issue. If someone else opened one at the same
+   * moment, the older one is kept.
    */
   async createStarIssue(name: string): Promise<number> {
     try {
@@ -708,11 +717,6 @@ export class GitHubClient {
       ].join('\n'),
       labels: [STAR_LABEL],
     });
-    try {
-      await this.call('PUT', `/issues/${created.number}/lock`, { lock_reason: 'resolved' });
-    } catch {
-      /* best effort: an unlocked issue still works */
-    }
     const oldest = (await this.listStarIssues()).find((x) => x.name === name);
     if (oldest && oldest.issue !== created.number) {
       await this.call('PATCH', `/issues/${created.number}`, {
@@ -722,6 +726,11 @@ export class GitHubClient {
       return oldest.issue;
     }
     return created.number;
+  }
+
+  /** Unlocks a tracking issue locked by an earlier version of the app, so it accepts stars again. */
+  async unlockIssue(issue: number): Promise<void> {
+    await this.call('DELETE', `/issues/${issue}/lock`);
   }
 
   /** Who starred a skill (everyone with a 👍 reaction on its tracking issue). */

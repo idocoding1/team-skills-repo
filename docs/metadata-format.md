@@ -58,7 +58,7 @@ skills-repo/
 └── approvals/<name>/<v>.json one approval record per published version
 ```
 
-Stars are not files: each skill's stars are 👍 reactions on one open, locked issue titled
+Stars are not files: each skill's stars are 👍 reactions on one open, unlocked issue titled
 `★ <name>`, labelled `skill-stars`, whose body contains `<!-- team-skills-hub:stars:<name> -->`.
 
 Each publication is one squash-merged pull request: `Publish <name> v<version>`, with

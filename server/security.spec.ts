@@ -32,7 +32,7 @@ const tokens: Record<string, string> = { ghu_lead: 'lead', ghu_dev: 'dev', ghu_d
 let deviceToken = 'ghu_lead';
 /** Fake GitHub issues and 👍 reactions for stars. */
 const starState = {
-  issues: [] as { number: number; body: string }[],
+  issues: [] as { number: number; body: string; locked?: boolean }[],
   reactions: [] as { id: number; login: string }[],
 };
 const calls: { method: string; path: string; body: string; auth: string }[] = [];
@@ -78,9 +78,16 @@ function fake(url: string, init: RequestInit = {}): Response {
     starState.issues.push({ number, body: JSON.parse(String(init.body)).body });
     return json({ number }, 201);
   }
-  if (/^\/issues\/\d+\/lock$/.test(r)) return new Response(null, { status: 204 });
+  if (/^\/issues\/\d+\/lock$/.test(r)) {
+    const n = Number(r.split('/')[2]);
+    for (const i of starState.issues) if (i.number === n) i.locked = method === 'PUT';
+    return new Response(null, { status: 204 });
+  }
   const reaction = /^\/issues\/\d+\/reactions(?:\/(\d+))?/.exec(r);
   if (reaction && method === 'POST') {
+    // Like GitHub: no reactions through an app on a locked issue.
+    if (starState.issues.find((i) => r.startsWith(`/issues/${i.number}/`))?.locked)
+      return json({ message: 'Resource not accessible by integration' }, 403);
     const login = tokens[auth];
     if (!starState.reactions.some((x) => x.login === login))
       starState.reactions.push({ id: 500 + starState.reactions.length, login });
@@ -434,6 +441,22 @@ describe('stars', () => {
       stars: 1,
       starred: false,
     });
+  });
+
+  it('unlocks a tracking issue an earlier version locked, then stars', async () => {
+    starState.issues = [
+      { number: 19, body: '<!-- team-skills-hub:stars:pub-skill -->', locked: true },
+    ];
+    const dev = browser();
+    await dev.signIn('ghu_dev');
+    calls.length = 0;
+    const res = await dev.send('PUT', '/api/skills/pub-skill/star');
+    expect(await res.json()).toEqual({ stars: 1, starred: true });
+    const unlock = calls.find(
+      (c) => c.method === 'DELETE' && c.path === '/repos/o/r/issues/19/lock',
+    );
+    expect(unlock?.auth).toBe('ghs_app');
+    expect(calls.some((c) => c.method === 'PUT' && c.path.endsWith('/lock'))).toBe(false);
   });
 
   it("unstars only the user's own star, with their own token", async () => {

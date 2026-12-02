@@ -377,16 +377,17 @@ describe('GitHubClient stars', () => {
         ],
       ],
     ]);
-    expect(await client.listStarIssues()).toEqual([{ name: 'sql-guide', issue: 3, count: 4 }]);
+    expect(await client.listStarIssues()).toEqual([
+      { name: 'sql-guide', issue: 3, count: 4, locked: false },
+    ]);
     expect(calls[0].path).toContain('labels=skill-stars');
     expect(calls[0].path).toContain('direction=asc');
   });
 
-  it('opens a locked tracking issue with the label and marker (label may already exist)', async () => {
+  it('opens an unlocked tracking issue with the label and marker (label may already exist)', async () => {
     const calls = fakeGitHub([
       ['POST', '/labels', 422, { message: 'already_exists' }],
       ['POST', '/issues', 201, { number: 7 }],
-      ['PUT', '/issues/7/lock', 204, null],
       ['GET', '/issues?', 200, [issue(7, 'sql-guide')]],
     ]);
     expect(await client.createStarIssue('sql-guide')).toBe(7);
@@ -396,14 +397,14 @@ describe('GitHubClient stars', () => {
     };
     expect(created.labels).toEqual(['skill-stars']);
     expect(created.body).toContain(starMarker('sql-guide'));
-    expect(calls.some((c) => c.method === 'PUT' && c.path === '/issues/7/lock')).toBe(true);
+    // A locked issue refuses reactions made through the app (403), so it must stay unlocked.
+    expect(calls.some((c) => c.path.endsWith('/lock'))).toBe(false);
   });
 
   it('keeps the older issue when two were opened at once, and closes the new one', async () => {
     const calls = fakeGitHub([
       ['POST', '/labels', 201, {}],
       ['POST', '/issues', 201, { number: 7 }],
-      ['PUT', '/issues/7/lock', 204, null],
       ['GET', '/issues?', 200, [issue(5, 'sql-guide'), issue(7, 'sql-guide')]],
       ['PATCH', '/issues/7', 200, {}],
     ]);

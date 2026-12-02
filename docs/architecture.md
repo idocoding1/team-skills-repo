@@ -56,7 +56,9 @@ changes is a branch, a commit, a pull request, a comment, or a merge there.
   are rate-limited per client IP (`server/rate-limit.ts`; per function instance). Every response is
   `no-store`. Configuration errors are logged; visitors see only "not configured".
 - **Stars.** `PUT` / `DELETE /api/skills/<name>/star`. The App opens the skill's tracking issue on
-  its first star (label `skill-stars`, body marker `<!-- team-skills-hub:stars:<name> -->`, locked);
+  its first star (label `skill-stars`, body marker `<!-- team-skills-hub:stars:<name> -->`; not locked,
+  because GitHub refuses reactions made through an app on a locked issue, and one found locked is
+  unlocked first);
   the 👍 reaction is added or removed with the user's own token, so GitHub records who starred.
   If two first stars race, the older issue wins and the newer one is closed.
 - **Caching.** Each function instance reads the catalog once and re-reads it only when `main` moves;
