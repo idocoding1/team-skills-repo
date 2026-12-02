@@ -129,7 +129,10 @@ function lcsOps(a: string[], b: string[]): ('=' | '-' | '+')[] {
     }
     let dels = 0;
     let adds = 0;
-    while (k < mid.length && mid[k] !== '=') mid[k++] === '-' ? dels++ : adds++;
+    while (k < mid.length && mid[k] !== '=') {
+      if (mid[k++] === '-') dels++;
+      else adds++;
+    }
     grouped.push(...Array<'-'>(dels).fill('-'), ...Array<'+'>(adds).fill('+'));
   }
   return [...Array<'='>(pre).fill('='), ...grouped, ...Array<'='>(suf).fill('=')];

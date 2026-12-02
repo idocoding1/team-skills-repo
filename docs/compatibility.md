@@ -8,12 +8,13 @@ directories:
 | Claude Code | `~/.claude/skills/<name>/` | `.claude/skills/<name>/` |
 | Codex | `~/.agents/skills/<name>/` | `.agents/skills/<name>/` |
 
-The installer writes the identical, hash-verified folder to each location.
+A skill is installed by copying its folder (for example from **Download ZIP**) to the location for
+each client.
 
 ## What the marketplace checks
 
 A `SKILL.md` that parses is **not** treated as proof that a skill works in both clients.
-For every submission the backend (`backend/app/services/compatibility.py`) records:
+For every submission the engine (`analyzeCompatibility` in `src/app/mocks/skill-format.ts`) records:
 
 1. `SKILL.md` validates against the Agent Skills specification.
 2. **Instruction-only**: no `scripts/` folder and no executable files. Script execution
@@ -32,16 +33,9 @@ Per declared client the result is:
 | `not_declared` | The author did not claim support for this client |
 
 The UI shows these as "Portable · static checks passed", "Declared · needs manual check"
-and "Not declared". The CLI refuses to install a skill for a client the author did not
-declare.
+and "Not declared".
 
-## The six seeded skills
-
-All six are instruction-only Markdown with no client-specific wording, tool names, slash
-commands or placeholders. They give generic instructions ("look at the staged diff",
-"read the surrounding files") that any coding agent can follow with its own tools. They pass
-all four checks for both clients; `backend/tests/test_seed_and_migrations.py` and
-`tests/test_skill_format.py::test_seed_skills_are_valid_and_portable` enforce this.
+## Limits
 
 These are static checks. They are not runtime tests inside each client. Before relying on a
 skill with scripts or client-specific features, test it in each client.

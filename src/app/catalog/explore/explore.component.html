@@ -58,8 +58,21 @@
     }
   </aside>
   <section>
-    <div class="mb-3 text-sm text-muted-foreground" aria-live="polite">
-      {{ skills.latest() ? i18n.tn('explore.count', skills.latest()!.length) : i18n.t('common.loading') }}
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="text-sm text-muted-foreground" aria-live="polite">
+        {{ skills.latest() ? i18n.tn('explore.count', skills.latest()!.length) : i18n.t('common.loading') }}
+      </div>
+      <div class="flex items-center gap-2">
+        <label class="text-sm text-muted-foreground" for="sort">{{ i18n.t('explore.sort') }}</label>
+        <div class="relative">
+          <select id="sort" class="select h-8 w-44 text-sm" (change)="sort.set($any($event.target).value)">
+            @for (o of sorts; track o.value) {
+              <option [value]="o.value" [selected]="sort() === o.value">{{ i18n.t(o.label) }}</option>
+            }
+          </select>
+          <app-icon name="chevron-down" size="pointer-events-none absolute top-1/2 end-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        </div>
+      </div>
     </div>
     <app-error-box [message]="error()" />
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

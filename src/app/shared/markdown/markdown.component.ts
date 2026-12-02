@@ -16,6 +16,11 @@ export class MarkdownComponent {
   protected readonly html = computed(() => {
     const raw = marked.parse(this.source(), { async: false, gfm: true });
     // DOMPurify removes scripts, event handlers and javascript: URLs from user-submitted Markdown.
-    return this.sanitizer.bypassSecurityTrustHtml(DOMPurify.sanitize(raw));
+    // Forms and inputs are removed too, so a skill cannot show a fake sign-in form to a reviewer.
+    const clean = DOMPurify.sanitize(raw, {
+      FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select', 'style'],
+      FORBID_ATTR: ['style', 'formaction'],
+    });
+    return this.sanitizer.bypassSecurityTrustHtml(clean);
   });
 }

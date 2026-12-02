@@ -47,7 +47,7 @@ export class I18nService {
   }
 
   /** Plural helper for keys with `_one` / `_other` variants. */
-  tn(base: 'explore.count' | 'table.warnings', n: number): string {
+  tn(base: 'explore.count' | 'table.warnings' | 'stars.count', n: number): string {
     return this.t(`${base}_${n === 1 ? 'one' : 'other'}`, { n });
   }
 

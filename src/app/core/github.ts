@@ -80,7 +80,9 @@ function load(): GitHubSettings {
 export function metadataYaml(sub: Submission): string {
   const m = sub.metadata;
   const q = (v: string) =>
-    /[:#[\]{},&*!|>'"%@`]/.test(v) || v !== v.trim() ? JSON.stringify(v) : v;
+    /[:#[\]{},&*!|>'"%@`\u0000-\u001f\u007f]/.test(v) || v !== v.trim() || v === ''
+      ? JSON.stringify(v)
+      : v;
   const lines = [`name: ${sub.skill_name}`, `version: ${sub.version}`, `scope: ${m.scope}`];
   if (m.scope === 'project' && m.project) lines.push(`project: ${q(m.project)}`);
   lines.push(
@@ -88,9 +90,9 @@ export function metadataYaml(sub: Submission): string {
     `framework: ${q(m.framework)}`,
     `technology: ${q(m.technology)}`,
     `use_case: ${q(m.use_case)}`,
-    `tags: [${[...m.tags].sort().join(', ')}]`,
-    `clients: [${m.clients.join(', ')}]`,
-    `owner: ${sub.submitter.username}`,
+    `tags: [${[...m.tags].sort().map(q).join(', ')}]`,
+    `clients: [${m.clients.map(q).join(', ')}]`,
+    `owner: ${q(sub.submitter.username)}`,
   );
   if (m.changelog) lines.push(`changelog: ${q(m.changelog)}`);
   return lines.join('\n') + '\n';
@@ -113,6 +115,29 @@ export function parseMetadataYaml(text: string): Record<string, string | string[
       : scalar(v);
   }
   return out;
+}
+
+/**
+ * Stars: each published skill has one tracking issue in the skills repository, labelled
+ * STAR_LABEL and marked with starMarker(name) in its body. A star is the user's 👍 reaction on it,
+ * so GitHub keeps exactly one per person and records who gave it. No commits are involved.
+ */
+export const STAR_LABEL = 'skill-stars';
+export const STAR_REACTION = '+1';
+export const starMarker = (name: string) => `<!-- team-skills-hub:stars:${name} -->`;
+const STAR_MARKER_RE = /<!-- team-skills-hub:stars:([a-z0-9]+(?:-[a-z0-9]+)*) -->/;
+
+/** A skill's tracking issue and its star count, as listed. */
+export interface StarIssue {
+  name: string;
+  issue: number;
+  count: number;
+}
+
+/** One person's star: the reaction id is needed to remove it. */
+export interface Star {
+  login: string;
+  reactionId: number;
 }
 
 /** An open submission pull request, read back from GitHub. */
@@ -600,7 +625,7 @@ export class GitHubClient {
     ownPullRequest: boolean,
     body: Record<string, unknown>,
   ): Promise<{ sha: string }> {
-    let state = 'unknown';
+    let state: string;
     for (let attempt = 1; ; attempt++) {
       state = await this.waitUntilMergeable(pr);
       try {
@@ -625,6 +650,105 @@ export class GitHubClient {
         await new Promise((r) => setTimeout(r, 2000));
       }
     }
+  }
+
+  // ------------------------------------------------------------------ stars
+
+  /**
+   * Every skill's tracking issue with its star count (from the issue's reaction summary).
+   * If a race created two issues for one skill, the oldest counts.
+   */
+  async listStarIssues(): Promise<StarIssue[]> {
+    const found = new Map<string, StarIssue>();
+    for (let page = 1; page <= 20; page++) {
+      const issues = await this.call<
+        {
+          number: number;
+          body: string | null;
+          pull_request?: unknown;
+          reactions?: Record<string, number>;
+        }[]
+      >(
+        'GET',
+        `/issues?labels=${STAR_LABEL}&state=open&sort=created&direction=asc&per_page=100&page=${page}`,
+      );
+      for (const i of issues) {
+        const name = STAR_MARKER_RE.exec(i.body ?? '')?.[1];
+        if (!name || i.pull_request || found.has(name)) continue;
+        found.set(name, { name, issue: i.number, count: i.reactions?.[STAR_REACTION] ?? 0 });
+      }
+      if (issues.length < 100) break;
+    }
+    return [...found.values()];
+  }
+
+  /**
+   * Opens a skill's tracking issue (once, on its first star) and locks it, so it holds reactions
+   * and no discussion. If someone else opened one at the same moment, the older one is kept.
+   */
+  async createStarIssue(name: string): Promise<number> {
+    try {
+      await this.call('POST', '/labels', {
+        name: STAR_LABEL,
+        color: 'e3b341',
+        description: 'Team Skills Hub: stars for a skill (one 👍 per person)',
+      });
+    } catch (e) {
+      if (!(e instanceof GitHubError) || e.status !== 422) throw e; // 422: the label exists
+    }
+    const created = await this.call<{ number: number }>('POST', '/issues', {
+      title: `★ ${name}`,
+      body: [
+        `Stars for the skill **${name}** in Team Skills Hub.`,
+        '',
+        'Star or unstar it from the skill page in the app. Each 👍 reaction on this issue is one',
+        'star. Please do not close or edit this issue.',
+        '',
+        starMarker(name),
+      ].join('\n'),
+      labels: [STAR_LABEL],
+    });
+    try {
+      await this.call('PUT', `/issues/${created.number}/lock`, { lock_reason: 'resolved' });
+    } catch {
+      /* best effort: an unlocked issue still works */
+    }
+    const oldest = (await this.listStarIssues()).find((x) => x.name === name);
+    if (oldest && oldest.issue !== created.number) {
+      await this.call('PATCH', `/issues/${created.number}`, {
+        state: 'closed',
+        state_reason: 'not_planned',
+      });
+      return oldest.issue;
+    }
+    return created.number;
+  }
+
+  /** Who starred a skill (everyone with a 👍 reaction on its tracking issue). */
+  async listStars(issue: number): Promise<Star[]> {
+    const out: Star[] = [];
+    for (let page = 1; page <= 50; page++) {
+      const reactions = await this.call<{ id: number; user: { login: string } | null }[]>(
+        'GET',
+        `/issues/${issue}/reactions?content=${encodeURIComponent(STAR_REACTION)}&per_page=100&page=${page}`,
+      );
+      for (const r of reactions) if (r.user) out.push({ login: r.user.login, reactionId: r.id });
+      if (reactions.length < 100) break;
+    }
+    return out;
+  }
+
+  /** Stars a skill as the token's owner. Starring twice is harmless (GitHub keeps one reaction). */
+  async addStar(issue: number): Promise<void> {
+    await this.call('POST', `/issues/${issue}/reactions`, { content: STAR_REACTION });
+  }
+
+  /** Removes the token owner's star; nothing happens if they had none. */
+  async removeStar(issue: number, login: string): Promise<void> {
+    const mine = (await this.listStars(issue)).find(
+      (s) => s.login.toLowerCase() === login.toLowerCase(),
+    );
+    if (mine) await this.call('DELETE', `/issues/${issue}/reactions/${mine.reactionId}`);
   }
 
   /** Comments the reviewer's feedback on the PR and closes it. */

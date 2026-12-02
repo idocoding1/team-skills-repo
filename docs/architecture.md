@@ -1,82 +1,116 @@
 # Architecture
 
 ```
- Browser (Angular, :3000)         team-skills CLI
-        │  fetch + X-Demo-User          │  manifest + download
-        ▼                               ▼
- ┌───────────────────────── FastAPI (:8000) ─────────────────────────┐
- │ api/routes.py   →  services/workflow.py (submit / review / publish)│
- │                    services/catalog.py  (search / detail / package)│
- │                    services/archive.py  (safe ZIP inspection)      │
- │                    services/skill_format.py (Agent Skills spec)    │
- │                    services/compatibility.py (static client checks)│
- │                    services/git_repo.py (subprocess git)           │
- └──────┬──────────────────────────┬──────────────────────┬──────────┘
-        ▼                          ▼                      ▼
-  SQLite (data/hub.db)   Private staging (data/staging)   skills-repo/ (Git)
+             Browser (Angular app)
+                    │
+     ┌──────────────┴───────────────┐
+     │ server mode                  │ browser mode (fallback)
+     ▼                              ▼
+ /api/*  Netlify Function       MockApiBackend (in the browser)
+ server/app.ts (Express)        answers the same /api/* calls
+     │                              │
+     └──────────► review engine ◄───┘
+                  src/app/mocks/mock-db.ts
+                  + skill-format.ts (SKILL.md checks), zip.ts (safe ZIP reading)
+                        │
+                        ▼
+                  core/github.ts (GitHub REST API)
+                        │
+                        ▼
+          GitHub skills repository: main, submit/… PRs, team.json
 ```
 
-The three parts are independent: the frontend only talks to the HTTP API, and the CLI only
-uses two read endpoints (`/manifest`, `/download`) through the Python standard library.
+There is no database. Everything the app shows is read from the skills repository, and everything it
+changes is a branch, a commit, a pull request, a comment, or a merge there.
 
-## Data model
+## The parts
 
-| Table | Purpose |
-|---|---|
-| `users`, `teams` | Demo identities (Employee / Team Lead) |
-| `categories`, `tags`, `skill_tags` | Catalog classification |
-| `skills` | Catalog entries. A row exists only once a version has been published. |
-| `skill_versions` | One row per published version: version, content hash, Git commit SHA, metadata, compatibility report |
-| `submissions` | Every upload: status, content hash, staging path, validation and compatibility results, file list |
-| `approvals` | Every review decision (approved / rejected) with reviewer, comment, content hash and commit SHA |
-| `audit_events` | Append-only log of uploads, refusals, approvals, rejections, publications and failures |
+| Part | Files | Role |
+|---|---|---|
+| App | `src/app/**` | Angular pages. Every page calls `/api/...` through `HttpClient`, in both modes. |
+| Review engine | `src/app/mocks/mock-db.ts` | Implements the whole `/api` contract: catalog search and facets, skill detail and download, submissions, approve / reject / retry, stats. Applies the review rules (roles, self-review, version ordering, one open PR per skill). |
+| Checks | `src/app/mocks/skill-format.ts`, `src/app/mocks/zip.ts` | SKILL.md against the Agent Skills spec, compatibility checks, and ZIP limits (paths, symlinks, sizes, file types, compression ratio). |
+| GitHub client | `src/app/core/github.ts` | Reads `team.json`, the catalog on `main` and the `submit/…` PRs; opens, approves, merges and closes PRs. Takes a token or a token provider, so the same code runs in the browser and on the server. |
+| API | `server/app.ts` | Sign-in, sessions, rate limits and cross-site checks, then hands every other `/api` call to the engine. |
+| Function wrapper | `netlify/functions/api.ts` | Runs the Express app as one Netlify Function (`serverless-http`). |
 
-Schema changes are managed with Alembic (`backend/migrations`). Migrations are applied on
-startup and by the seed command.
+`src/app/mocks/` is named for its origin (an in-browser mock API); it now holds the production engine.
 
-## Submission status machine
+## Server mode
+
+- **Sign-in.** `POST /api/auth/device` starts GitHub's device flow; the device code stays in an
+  encrypted cookie (`tsh_device`). `POST /api/auth/poll` waits for the user's approval, checks that the
+  account can write to the repository and is listed in `team.json`, then sets the session cookie.
+- **Session.** `tsh_session` holds the user's login and GitHub tokens, sealed with AES-256-GCM using
+  `SESSION_SECRET` (`server/session.ts`). It is `HttpOnly`, `SameSite=Lax`, `Secure` on https and
+  limited to `/api`. The browser can neither read nor change it. The 8-hour GitHub token is renewed
+  with its refresh token a minute before it expires.
+- **Sign-out.** Clears both cookies. With `GITHUB_CLIENT_SECRET` set, it also revokes the GitHub
+  token (`DELETE /applications/{client_id}/token`).
+- **Two GitHub identities.**
+  - The **user's token** opens the submission PR, so the submitter is its author.
+  - The **GitHub App's installation token** (`server/github-app.ts`, renewed hourly) reads the
+    catalog, approves, merges and closes. With the stricter ruleset on `main`, only the App can merge,
+    so a published skill always went through the server's role checks.
+- **Request checks.** Writes whose `Origin` is another site (or unparsable) get 403. Sign-in endpoints
+  are rate-limited per client IP (`server/rate-limit.ts`; per function instance). Every response is
+  `no-store`. Configuration errors are logged; visitors see only "not configured".
+- **Stars.** `PUT` / `DELETE /api/skills/<name>/star`. The App opens the skill's tracking issue on
+  its first star (label `skill-stars`, body marker `<!-- team-skills-hub:stars:<name> -->`, locked);
+  the 👍 reaction is added or removed with the user's own token, so GitHub records who starred.
+  If two first stars race, the older issue wins and the newer one is closed.
+- **Caching.** Each function instance reads the catalog once and re-reads it only when `main` moves;
+  `team.json` is cached for a minute and star counts for 30 seconds. If star counts cannot be read
+(for example the App lacks the Issues permission), the catalog still loads with the last known counts.
+
+## Browser mode
+
+`app.config.ts` replaces Angular's `HttpBackend` with `MockApiBackend`, which hands each `/api` call to
+the same engine running in the browser. The user's GitHub token is kept in `localStorage` and does all
+the work, including merging. Role checks run in the browser, so GitHub's ruleset on `main` is the real
+protection. `public/_redirects` (Netlify) and `proxy.conf.json` (`ng serve`) forward GitHub's
+`/login/*` endpoints, which browsers cannot call directly.
+
+## Submission states
 
 ```
-upload ──(archive or spec checks fail)──► refused (400/422, audited, nothing stored)
+upload ──(ZIP, SKILL.md or form checks fail)──► refused (400/422, nothing stored)
    │
    ▼
-pending ──reject──► rejected
+pending (open PR) ──reject──► rejected (comment on the PR, PR closed)
    │
-   └─approve─► approved ──git ok──► published
-                  │
-                  └─git fails─► publish_failed ──retry──► published
-pending ──staged content changed──► integrity_failed
+   └─approve─► approval record committed to the branch ──merge ok──► published (PR merged)
+                                │
+                                └─merge fails─► publish_failed ──retry──► published
 ```
 
-## Publication flow
+A PR is read back as: open = pending, merged = published, closed without merge = rejected, open with
+an approval record = publish failed.
 
-1. **Upload**: the ZIP is inspected in memory (paths, symlinks, sizes, ratio, types,
-   single top-level folder). `SKILL.md` is validated against the Agent Skills spec and the
-   marketplace metadata with Pydantic.
-2. **Stage**: files are written with `O_EXCL` into `data/staging/<random>/<name>/`
-   (directory mode 0700) and made read-only. The tree hash is recorded.
-3. **Review**: Team Leads see the rendered instructions, every file, validation results
-   and compatibility checks.
-4. **Approve**: the API checks role, self-review, status and version ordering, re-hashes
-   the staged files (mismatch → `integrity_failed`), saves the approval, **then** publishes.
-5. **Publish**: under a process lock, refuses a dirty repository, copies the files to a
-   temporary folder, re-verifies the hash, swaps it into `skills/<name>/`, writes
-   `metadata/<name>.yaml` and `approvals/<name>/<version>.json`, and commits
-   `Publish <name> v<version>` with the hash and approver in the commit body. On any error the
-   working tree is restored to `HEAD`.
-6. **Catalog**: a `skill_versions` row with the commit SHA is created and the skill's
-   latest version is updated.
+## Publication
 
-## Reading the catalog
-
-Skill content is always read with `git show <commit>:skills/<name>/...` at the commit
-recorded for that version, and its tree hash is checked against the approved hash before
-it is served or packaged. Edits made directly in the skills repository working tree, or
-later commits made outside the app, are never served as an approved version.
+1. **Submit.** The engine checks the ZIP and the form, then commits `skills/<name>/**` and
+   `metadata/<name>.yaml` to a new `submit/<name>-v<version>-<random>` branch and opens a PR. The
+   commit body records the content hash and the submitter.
+2. **Approve.** The engine checks the reviewer's role, the submission's state and that the version is
+   newer than the published one. It commits `approvals/<name>/<version>.json` to the branch, submits a
+   PR approval (except on a lead's own PR, which GitHub does not allow), and squash-merges as
+   `Publish <name> v<version>` with `Content-Hash`, `Submission` and `Approved-By` lines in the body.
+   The merge commit is that version's commit.
+3. **Catalog.** Reads `metadata/*.yaml`, `skills/**` and `approvals/**` on `main`. Older versions stay
+   available from their own commits.
 
 ## Content hash
 
-`sha256` over the sorted list of `path NUL sha256(file) LF` entries (relative POSIX paths).
-Independent of timestamps, permissions, archive layout and OS. Implemented identically in
-`backend/app/services/hashing.py` and `installer/team_skills/integrity.py`; a test keeps
-them in sync.
+`sha256` over the sorted list of `path NUL sha256(file) LF` entries (relative POSIX paths), written as
+`sha256:<hex>`. It does not depend on timestamps, permissions, ZIP layout or operating system.
+
+## Tests
+
+| Command | Covers |
+|---|---|
+| `npm run test:ci` | App: engine, GitHub client, ZIP limits, diff, markdown sanitising, services, components |
+| `npm run test:server` | API against a fake GitHub: sign-in, sessions, roles, uploads, and `security.spec.ts` (one attack per test) |
+| `npm run lint` | ESLint for `src/` and `server/` |
+
+CI (`.github/workflows/ci.yml`) runs all three and the production build.

@@ -20,8 +20,14 @@
       </div>
       <div class="mt-auto flex items-center justify-between gap-2 border-t pt-3">
         <app-client-badges [clients]="s.clients" [status]="s.client_status" />
-        <span class="flex items-center gap-1 font-mono text-[11px] text-muted-foreground" [title]="s.commit_sha">
-          <app-icon name="git-commit" size="size-3" />{{ s.commit_sha.slice(0, 7) }}
+        <span class="flex items-center gap-3 text-[11px] text-muted-foreground">
+          <span class="flex items-center gap-1 tabular-nums" [title]="i18n.tn('stars.count', s.stars)">
+            <app-icon name="star" [size]="s.stars ? 'size-3 text-amber-500 [&>svg]:fill-current' : 'size-3'" /><span aria-hidden="true">{{ s.stars }}</span>
+            <span class="sr-only">{{ i18n.tn('stars.count', s.stars) }}</span>
+          </span>
+          <span class="flex items-center gap-1 font-mono" [title]="s.commit_sha">
+            <app-icon name="git-commit" size="size-3" />{{ s.commit_sha.slice(0, 7) }}
+          </span>
         </span>
       </div>
     </div>

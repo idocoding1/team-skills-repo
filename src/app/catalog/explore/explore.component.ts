@@ -16,6 +16,14 @@ type FilterKey = 'q' | 'scope' | 'project' | 'category' | 'framework' | 'technol
 
 type Filters = Record<FilterKey, string>;
 
+/** Result order (`sort` in the URL); empty = by name. */
+type Sort = '' | 'stars' | 'recent';
+const SORTS: { value: Sort; label: MessageKey }[] = [
+  { value: '', label: 'explore.sortName' },
+  { value: 'stars', label: 'explore.sortStars' },
+  { value: 'recent', label: 'explore.sortRecent' },
+];
+
 const KEYS: FilterKey[] = ['q', 'scope', 'project', 'category', 'framework', 'technology', 'use_case', 'client'];
 
 const SELECTS: { key: 'project' | 'category' | 'framework' | 'technology' | 'use_case'; label: MessageKey }[] = [
@@ -37,6 +45,7 @@ export class ExploreComponent {
   private readonly params = toSignal(inject(ActivatedRoute).queryParamMap);
 
   protected readonly selects = SELECTS;
+  protected readonly sorts = SORTS;
   protected readonly clientLabel = CLIENT_LABEL;
 
   /** Filters reset from the URL on navigation (e.g. the top-bar search), editable locally. */
@@ -44,9 +53,16 @@ export class ExploreComponent {
     const p = this.params();
     return Object.fromEntries(KEYS.map((k) => [k, p?.get(k) ?? ''])) as Filters;
   });
+  /** Not a filter: kept when filters are cleared. */
+  protected readonly sort = linkedSignal<Sort>(() => {
+    const v = this.params()?.get('sort') ?? '';
+    return SORTS.some((s) => s.value === v) ? (v as Sort) : '';
+  });
   private readonly debouncedQ = linkedSignal(() => this.filters().q);
   protected readonly active = computed(() => Object.values(this.filters()).some(Boolean));
-  private readonly query = computed(() => toQuery({ ...this.filters(), q: this.debouncedQ() }));
+  private readonly query = computed(() =>
+    toQuery({ ...this.filters(), q: this.debouncedQ(), sort: this.sort() }),
+  );
 
   protected readonly skills = apiResource<SkillSummary[]>(() => `/api/skills${this.query()}`);
   protected readonly facets = apiResource<Facets>(() => '/api/facets');

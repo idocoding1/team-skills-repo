@@ -1,3 +1,5 @@
+<!-- Arrow keys move between tabs; each tab button is the focusable element (WAI-ARIA tabs pattern). -->
+<!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
 <div class="tabs-list" role="tablist" (keydown)="onKey($event)">
   @for (tab of tabs(); track tab.id) {
     <button

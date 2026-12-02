@@ -37,6 +37,17 @@ export interface SkillSummary {
   published_at: string;
   portable: boolean;
   client_status: Record<string, string>;
+  /** How many team members starred the skill (GitHub-style ★). */
+  stars: number;
+}
+
+/** A published version as the engine stores it; stars are added per request. */
+export type StoredSkill = Omit<SkillDetail, 'stars' | 'starred'>;
+
+/** A skill's stars as seen by the signed-in user (also the answer to starring or unstarring). */
+export interface StarState {
+  stars: number;
+  starred: boolean;
 }
 
 export interface Compatibility {
@@ -71,6 +82,8 @@ export interface ApprovalHistoryEntry {
 }
 
 export interface SkillDetail extends SkillSummary {
+  /** Whether the signed-in user starred the skill. */
+  starred: boolean;
   selected_version: string;
   skill_md: string;
   body: string;

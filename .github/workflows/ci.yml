@@ -1,0 +1,32 @@
+# Lint, tests and a production build on every push and pull request.
+# In GitHub: Settings → Rules → Rulesets on main → require the "ci" status check,
+# so Netlify only ever deploys a main that passed.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint -- --max-warnings=0
+      - run: npm run test:ci
+      - run: npm run test:server
+      - run: npm run build

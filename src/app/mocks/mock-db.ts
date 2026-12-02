@@ -1,5 +1,5 @@
-import { Approval, AuditEvent, Client, Facets, FileEntry, Project, SkillDetail, SkillScope, SkillSummary, Stats, SubmissionCompare, SubmissionDetail, User } from '../core/models';
-import { github, GitHubClient, PublishedSkill, RemoteSubmission, TeamConfig } from '../core/github';
+import { Approval, AuditEvent, Client, Facets, FileEntry, Project, SkillDetail, SkillScope, SkillSummary, StarState, StoredSkill, Stats, SubmissionCompare, SubmissionDetail, User } from '../core/models';
+import { github, GitHubClient, PublishedSkill, RemoteSubmission, StarIssue, TeamConfig } from '../core/github';
 import { createZip } from '../core/zip-writer';
 import type { MockFixtures, ProjectDef } from './fixtures';
 import { analyzeCompatibility, isValidSkillName, splitFrontmatter, validateSkillFiles } from './skill-format';
@@ -97,7 +97,7 @@ const cmpSemver = (a: string, b: string) => {
 interface State {
   projects: ProjectDef[];
   users: User[];
-  skills: Record<string, SkillDetail[]>;
+  skills: Record<string, StoredSkill[]>;
   skillFiles: Record<string, Record<string, string>>;
   submissions: SubmissionDetail[];
   submissionFiles: Record<string, Record<string, string>>;
@@ -121,6 +121,14 @@ export class MockDb {
   /** Merges and closes PRs (server: the GitHub App, so the ruleset can require approvals). */
   private readonly appGh: GitHubClient;
   private teamReadAt = 0;
+  /** GitHub mode: each skill's star tracking issue and count, re-read every starsTtlMs. */
+  private starIssues = new Map<string, StarIssue>();
+  private starsReadAt = 0;
+  private starsSyncing: Promise<void> | null = null;
+  /** Demo mode (no GitHub): who starred what, in memory. */
+  private localStars = new Map<string, Set<string>>();
+  /** How long a read of the star counts is reused. */
+  static starsTtlMs = 30_000;
 
   /** Starts empty: the app shows only what GitHub holds. Tests pass the demo fixtures in. */
   constructor(
@@ -149,6 +157,10 @@ export class MockDb {
     this.outsiders?.clear();
     this.syncing = null;
     this.syncedAt = 0;
+    this.starIssues.clear();
+    this.starsReadAt = 0;
+    this.starsSyncing = null;
+    this.localStars.clear();
   }
 
   /** Seconds between re-reads of the open pull requests. */
@@ -191,7 +203,7 @@ export class MockDb {
 
   /** Replaces the catalog with what main holds (the source of truth). */
   private async loadCatalog(published: { head: string; skills: PublishedSkill[] }): Promise<void> {
-    const skills: Record<string, SkillDetail[]> = {};
+    const skills: Record<string, StoredSkill[]> = {};
     const skillFiles: Record<string, Record<string, string>> = {};
     for (const p of published.skills) {
       const m = p.metadata;
@@ -427,8 +439,11 @@ export class MockDb {
 
     if (seg[0] === 'skills') {
       await this.syncFromGitHub();
+      await this.syncStars();
       if (get && seg.length === 1) return this.searchSkills(req.query);
-      if (get && seg.length === 2) return this.skillDetail(seg[1], req.query.get('version'));
+      if (get && seg.length === 2) return this.withStars(this.skillDetail(seg[1], req.query.get('version')), req);
+      if ((method === 'PUT' || method === 'DELETE') && seg[2] === 'star' && seg.length === 3)
+        return this.setStar(this.currentUser(req), seg[1], method === 'PUT', req.gh);
       if (get && seg[2] === 'files' && seg.length > 3) return this.skillFile(seg[1], seg.slice(3).join('/'), req.query.get('version'));
       if (get && seg[2] === 'download' && seg.length === 3) return this.download(seg[1], req.query.get('version'));
     }
@@ -471,12 +486,12 @@ export class MockDb {
   }
 
   // ------------------------------------------------------------------ catalog
-  private latest(name: string): SkillDetail | undefined {
+  private latest(name: string): StoredSkill | undefined {
     const versions = this.s.skills[name];
     return versions?.reduce((a, b) => (cmpSemver(a.version, b.version) >= 0 ? a : b));
   }
 
-  private summary(d: SkillDetail): SkillSummary {
+  private summary(d: StoredSkill): SkillSummary {
     return {
       name: d.name,
       description: d.description,
@@ -495,7 +510,84 @@ export class MockDb {
       published_at: d.published_at,
       portable: d.compatibility.portable,
       client_status: Object.fromEntries(Object.entries(d.compatibility.clients).map(([k, c]) => [k, c.status])),
+      stars: this.starCount(d.name),
     };
+  }
+
+  // ------------------------------------------------------------------ stars
+  private starCount(name: string): number {
+    return this.gh.enabled() ? (this.starIssues.get(name)?.count ?? 0) : (this.localStars.get(name)?.size ?? 0);
+  }
+
+  /** Re-reads every skill's star count from GitHub at most every starsTtlMs. Stars never break the catalog. */
+  private async syncStars(force = false): Promise<void> {
+    if (!this.gh.enabled()) return;
+    const age = Date.now() - this.starsReadAt;
+    if (!force && age >= 0 && age < MockDb.starsTtlMs) return;
+    this.starsSyncing ??= (async () => {
+      try {
+        this.starIssues = new Map((await this.gh.listStarIssues()).map((x) => [x.name, x]));
+        this.starsReadAt = Date.now();
+      } catch (e) {
+        // Keep the last counts (e.g. the GitHub App has no Issues permission yet); try again next time.
+        console.warn('[stars] could not read star counts:', e instanceof Error ? e.message : e);
+        this.starsReadAt = Date.now();
+      }
+    })().finally(() => (this.starsSyncing = null));
+    await this.starsSyncing;
+  }
+
+  /** Adds the exact star count and whether the current user starred it (one GitHub call). */
+  private async withStars(detail: SkillDetail, req: MockRequest): Promise<SkillDetail> {
+    const me = req.username?.toLowerCase();
+    if (!this.gh.enabled()) {
+      const set = this.localStars.get(detail.name);
+      return { ...detail, stars: set?.size ?? 0, starred: !!me && !!set?.has(me) };
+    }
+    const tracked = this.starIssues.get(detail.name);
+    if (!tracked) return { ...detail, stars: 0, starred: false };
+    try {
+      const stars = await this.gh.listStars(tracked.issue);
+      tracked.count = stars.length;
+      return { ...detail, stars: stars.length, starred: stars.some((s) => s.login.toLowerCase() === me) };
+    } catch {
+      return { ...detail, stars: tracked.count, starred: false };
+    }
+  }
+
+  /**
+   * Stars or unstars a skill as the user. The reaction is made with the user's own token (server:
+   * from their session), so GitHub records who starred; the tracking issue is opened by the App.
+   */
+  private async setStar(user: User, name: string, on: boolean, userGh?: GitHubClient): Promise<StarState> {
+    if (!isValidSkillName(name) || !this.latest(name)) throw new ApiError(404, 'Skill not found');
+    const me = user.username.toLowerCase();
+    if (!this.gh.enabled()) {
+      const set = this.localStars.get(name) ?? new Set<string>();
+      if (on) set.add(me);
+      else set.delete(me);
+      this.localStars.set(name, set);
+      return { stars: set.size, starred: on };
+    }
+    const writer = userGh ?? this.gh;
+    try {
+      await this.syncStars(true);
+      let issue = this.starIssues.get(name)?.issue;
+      if (!issue) {
+        if (!on) return { stars: 0, starred: false };
+        issue = await this.appGh.createStarIssue(name);
+      }
+      if (on) await writer.addStar(issue);
+      else await writer.removeStar(issue, user.username);
+      // GitHub's list may lag a moment behind the change just made: trust the change for this user.
+      const others = (await this.gh.listStars(issue)).filter((s) => s.login.toLowerCase() !== me).length;
+      const stars = others + (on ? 1 : 0);
+      this.starIssues.set(name, { name, issue, count: stars });
+      return { stars, starred: on };
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      throw new ApiError(502, `Could not ${on ? 'star' : 'unstar'} ${name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   private publishedSummaries(): SkillSummary[] {
@@ -509,7 +601,7 @@ export class MockDb {
     const client = q.get('client');
     const scope = q.get('scope');
     const terms = (q.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    return this.publishedSummaries().filter((i) => {
+    const found = this.publishedSummaries().filter((i) => {
       if (scope && i.scope !== scope) return false;
       for (const [k, v] of eq) if (v && (i[k] ?? '').toLowerCase() !== v.toLowerCase()) return false;
       if (client) {
@@ -519,6 +611,11 @@ export class MockDb {
       const hay = [i.name, i.description, i.scope === 'global' ? 'global' : (i.project ?? ''), i.category, i.framework, i.technology, i.use_case, ...i.tags].join(' ').toLowerCase();
       return terms.every((t) => hay.includes(t));
     });
+    // Default: by name. `stars`: most starred first. `recent`: newest publication first.
+    const sort = q.get('sort');
+    if (sort === 'stars') found.sort((a, b) => b.stars - a.stars || a.name.localeCompare(b.name));
+    if (sort === 'recent') found.sort((a, b) => b.published_at.localeCompare(a.published_at) || a.name.localeCompare(b.name));
+    return found;
   }
 
   private projects(): Project[] {
@@ -592,6 +689,7 @@ export class MockDb {
     return clone({
       ...v,
       ...this.summary(latest),
+      starred: false, // set per user by withStars
       selected_version: v.version,
       skill_md: v.skill_md,
       body: v.body,
@@ -794,6 +892,11 @@ export class MockDb {
     if (!clients.length || clients.some((c) => c !== 'claude' && c !== 'codex')) {
       fieldErrors.push({ field: 'clients', message: "Clients must be 'claude' and/or 'codex'" });
     }
+    // One-line fields cannot carry line breaks or control characters (they would add keys to metadata/<name>.yaml).
+    for (const k of ['category', 'framework', 'technology', 'use_case', 'project'])
+      if (/[\u0000-\u001f\u007f]/.test(field(k)) || field(k).length > 100) fieldErrors.push({ field: k, message: 'Use one line of plain text (up to 100 characters)' });
+    if (list('tags').some((t) => /[\u0000-\u001f\u007f[\]]/.test(t) || t.length > 40)) fieldErrors.push({ field: 'tags', message: 'Tags are short words separated by commas' });
+    if (/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/.test(field('changelog')) || field('changelog').length > 2000) fieldErrors.push({ field: 'changelog', message: 'Changelog must be plain text (up to 2000 characters)' });
     if (fieldErrors.length) throw new ApiError(422, 'Invalid marketplace metadata', fieldErrors);
 
     // ---- workflow rules
@@ -951,7 +1054,7 @@ export class MockDb {
     const prev = this.latest(sub.skill_name);
     const owner = prev?.owner ?? sub.submitter.display_name;
     const m = sub.metadata;
-    const detail: SkillDetail = {
+    const detail: StoredSkill = {
       name: sub.skill_name,
       description: sub.description,
       scope: m.scope,

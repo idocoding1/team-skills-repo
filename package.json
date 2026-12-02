@@ -10,7 +10,9 @@
     "test:ci": "ng test --watch=false",
     "api": "tsx watch server/dev.ts",
     "dev": "node scripts/dev.mjs",
-    "test:server": "vitest run --config vitest.server.config.ts"
+    "test:server": "vitest run --config vitest.server.config.ts",
+    "lint": "eslint .",
+    "check:github": "node scripts/check-github-app.mjs"
   },
   "private": true,
   "dependencies": {
@@ -34,14 +36,18 @@
     "@angular/build": "^22.2.6",
     "@angular/cli": "^22.2.6",
     "@angular/compiler-cli": "^22.2.0",
+    "@eslint/js": "^10.0.1",
     "@tailwindcss/postcss": "^4.1.12",
     "@types/express": "^5.0.6",
+    "angular-eslint": "^22.8.0",
+    "eslint": "^10.16.0",
     "jsdom": "^30.0.0",
     "postcss": "^8.5.3",
     "prettier": "^3.8.1",
     "tailwindcss": "^4.1.12",
     "tsx": "^4.23.15",
     "typescript": "~6.0.2",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^5.0.0"
   }
 }

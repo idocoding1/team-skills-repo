@@ -1,6 +1,7 @@
 import {
   SkillDetail,
   SkillSummary,
+  StarState,
   Stats,
   Submission,
   SubmissionCompare,
@@ -746,5 +747,59 @@ describe('MockDb', () => {
       expect(res.status).toBe('rejected');
       expect(close).toHaveBeenCalledWith(pr, 'bob', 'Unsafe');
     });
+  });
+});
+
+describe('MockDb stars (no GitHub)', () => {
+  beforeEach(() => db.reset());
+  const detail = (user: string, name: string) =>
+    call(user, 'GET', `/api/skills/${name}`) as Promise<SkillDetail>;
+  const star = (user: string, name: string, on = true) =>
+    call(user, on ? 'PUT' : 'DELETE', `/api/skills/${name}/star`) as Promise<StarState>;
+
+  it('starts every skill at 0 stars, not starred', async () => {
+    const list = (await call('alice', 'GET', '/api/skills')) as SkillSummary[];
+    expect(list.every((s) => s.stars === 0)).toBe(true);
+    expect(await detail('alice', 'sql-style-guide')).toMatchObject({ stars: 0, starred: false });
+  });
+
+  it('counts one star per person, and shows each person their own', async () => {
+    expect(await star('alice', 'sql-style-guide')).toEqual({ stars: 1, starred: true });
+    expect(await star('alice', 'sql-style-guide')).toEqual({ stars: 1, starred: true }); // twice = once
+    expect(await star('bob', 'sql-style-guide')).toEqual({ stars: 2, starred: true });
+    expect(await detail('alice', 'sql-style-guide')).toMatchObject({ stars: 2, starred: true });
+    expect(await detail('dana', 'sql-style-guide')).toMatchObject({ stars: 2, starred: false });
+    const list = (await call('dana', 'GET', '/api/skills')) as SkillSummary[];
+    expect(list.find((s) => s.name === 'sql-style-guide')!.stars).toBe(2);
+  });
+
+  it('unstars, and unstarring without a star changes nothing', async () => {
+    await star('alice', 'sql-style-guide');
+    await star('bob', 'sql-style-guide');
+    expect(await star('alice', 'sql-style-guide', false)).toEqual({ stars: 1, starred: false });
+    expect(await star('alice', 'sql-style-guide', false)).toEqual({ stars: 1, starred: false });
+    expect(await star('dana', 'react-code-review', false)).toEqual({ stars: 0, starred: false });
+  });
+
+  it('sorts Explore by most starred, then by name', async () => {
+    await star('alice', 'react-code-review');
+    await star('bob', 'react-code-review');
+    await star('alice', 'sql-style-guide');
+    const list = (await call('alice', 'GET', '/api/skills?sort=stars')) as SkillSummary[];
+    expect(list.slice(0, 2).map((s) => s.name)).toEqual(['react-code-review', 'sql-style-guide']);
+    const rest = list.slice(2).map((s) => s.name);
+    expect(rest).toEqual([...rest].sort());
+  });
+
+  it('sorts by most recently published', async () => {
+    const list = (await call('alice', 'GET', '/api/skills?sort=recent')) as SkillSummary[];
+    const dates = list.map((s) => s.published_at);
+    expect(dates).toEqual([...dates].sort().reverse());
+  });
+
+  it('refuses unknown skills, bad names and anonymous callers', async () => {
+    expect((await fail(star('alice', 'no-such-skill'))).status).toBe(404);
+    expect((await fail(star('alice', '..%2Fx'))).status).toBe(404);
+    expect((await fail(call(null, 'PUT', '/api/skills/sql-style-guide/star'))).status).toBe(401);
   });
 });

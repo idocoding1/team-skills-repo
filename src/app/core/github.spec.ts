@@ -1,4 +1,4 @@
-import { GitHubClient, GitHubError, metadataYaml, parseMetadataYaml } from './github';
+import { GitHubClient, GitHubError, metadataYaml, parseMetadataYaml, starMarker } from './github';
 import { Submission } from './models';
 
 describe('metadataYaml', () => {
@@ -335,5 +335,104 @@ describe('GitHubClient.listSubmissionPullRequests', () => {
       mergeSha: null,
       rejection: null,
     });
+  });
+});
+
+describe('GitHubClient stars', () => {
+  const client = new GitHubClient();
+  beforeEach(() => client.save({ repo: 'o/r', token: 't' }));
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Answers GitHub calls from a list of [method, path prefix, status, body]; records every call. */
+  function fakeGitHub(routes: [string, string, number, unknown][]) {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = String(input).replace(/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+/, '');
+      const method = init?.method ?? 'GET';
+      calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const hit = routes.find(([m, p]) => m === method && path.startsWith(p));
+      if (!hit) return new Response(JSON.stringify({ message: 'not faked' }), { status: 404 });
+      return new Response(hit[2] === 204 ? null : JSON.stringify(hit[3]), { status: hit[2] });
+    });
+    return calls;
+  }
+  const issue = (number: number, name: string | null, plusOne = 0, pr = false) => ({
+    number,
+    body: name ? `Stars\n\n${starMarker(name)}` : 'something else',
+    reactions: { '+1': plusOne, heart: 5 },
+    ...(pr ? { pull_request: {} } : {}),
+  });
+
+  it('lists tracking issues by label, counting 👍 only, oldest first, skipping PRs and others', async () => {
+    const calls = fakeGitHub([
+      [
+        'GET',
+        '/issues?',
+        200,
+        [
+          issue(3, 'sql-guide', 4),
+          issue(4, null, 9),
+          issue(5, 'pr-skill', 2, true),
+          issue(8, 'sql-guide', 1),
+        ],
+      ],
+    ]);
+    expect(await client.listStarIssues()).toEqual([{ name: 'sql-guide', issue: 3, count: 4 }]);
+    expect(calls[0].path).toContain('labels=skill-stars');
+    expect(calls[0].path).toContain('direction=asc');
+  });
+
+  it('opens a locked tracking issue with the label and marker (label may already exist)', async () => {
+    const calls = fakeGitHub([
+      ['POST', '/labels', 422, { message: 'already_exists' }],
+      ['POST', '/issues', 201, { number: 7 }],
+      ['PUT', '/issues/7/lock', 204, null],
+      ['GET', '/issues?', 200, [issue(7, 'sql-guide')]],
+    ]);
+    expect(await client.createStarIssue('sql-guide')).toBe(7);
+    const created = calls.find((c) => c.method === 'POST' && c.path === '/issues')!.body as {
+      body: string;
+      labels: string[];
+    };
+    expect(created.labels).toEqual(['skill-stars']);
+    expect(created.body).toContain(starMarker('sql-guide'));
+    expect(calls.some((c) => c.method === 'PUT' && c.path === '/issues/7/lock')).toBe(true);
+  });
+
+  it('keeps the older issue when two were opened at once, and closes the new one', async () => {
+    const calls = fakeGitHub([
+      ['POST', '/labels', 201, {}],
+      ['POST', '/issues', 201, { number: 7 }],
+      ['PUT', '/issues/7/lock', 204, null],
+      ['GET', '/issues?', 200, [issue(5, 'sql-guide'), issue(7, 'sql-guide')]],
+      ['PATCH', '/issues/7', 200, {}],
+    ]);
+    expect(await client.createStarIssue('sql-guide')).toBe(5);
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toMatchObject({ state: 'closed' });
+  });
+
+  it("adds a 👍 reaction, and removes only the given user's own", async () => {
+    const calls = fakeGitHub([
+      ['POST', '/issues/5/reactions', 201, { id: 20 }],
+      [
+        'GET',
+        '/issues/5/reactions?',
+        200,
+        [
+          { id: 11, user: { login: 'Other' } },
+          { id: 12, user: { login: 'Dana' } },
+        ],
+      ],
+      ['DELETE', '/issues/5/reactions/12', 204, null],
+    ]);
+    await client.addStar(5);
+    expect(calls[0]).toMatchObject({ method: 'POST', body: { content: '+1' } });
+    await client.removeStar(5, 'dana');
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
+      '/issues/5/reactions/12',
+    ]);
+    calls.length = 0;
+    await client.removeStar(5, 'nobody');
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 });

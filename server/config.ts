@@ -7,6 +7,11 @@ export interface ServerConfig {
   repo: string;
   /** The GitHub App's public Client ID (Iv...), for "Sign in with GitHub". */
   clientId: string;
+  /**
+   * The GitHub App's client secret. Optional: with it, signing out also revokes the user's GitHub
+   * token; without it, the token stays valid until it expires (8 hours).
+   */
+  clientSecret?: string;
   /** The GitHub App's numeric App ID, for its own (installation) token. */
   appId: string;
   /** The GitHub App's private key (PEM). Never sent to the browser. */
@@ -39,6 +44,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return {
     repo,
     clientId: env['GITHUB_CLIENT_ID']!.trim(),
+    clientSecret: env['GITHUB_CLIENT_SECRET']?.trim() || undefined,
     appId: env['GITHUB_APP_ID']!.trim(),
     // Environment variables often hold the PEM on one line with literal \n.
     privateKey: env['GITHUB_APP_PRIVATE_KEY']!.replace(/\\n/g, '\n').trim(),

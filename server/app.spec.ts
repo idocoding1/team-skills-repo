@@ -32,7 +32,7 @@ const gh = {
   } as Record<string, string>,
   deviceToken: 'ghu_lead',
   pending: 1,
-  calls: [] as { method: string; path: string; auth: string }[],
+  calls: [] as { method: string; path: string; auth: string; body: string }[],
   accessTokenMints: 0,
 };
 const skillMd =
@@ -48,8 +48,8 @@ function fakeGitHub(url: string, init: RequestInit = {}): Response {
     (init.headers as Record<string, string> | undefined)?.['Authorization'] ?? '',
   ).replace('Bearer ', '');
   const path = url.replace(API, '').replace(GH, '');
-  gh.calls.push({ method, path, auth });
   const body = String(init.body ?? '');
+  gh.calls.push({ method, path, auth, body });
   if (path === '/login/device/code')
     return json({
       device_code: 'dc1',
@@ -134,7 +134,13 @@ beforeAll(async () => {
       ? realFetch(input, init)
       : Promise.resolve(fakeGitHub(url, init));
   });
-  server = createApp(cfg).listen(0, '127.0.0.1');
+  // Every test signs in from 127.0.0.1, so the shared server gets no sign-in limits
+  // (the limits have their own tests in security.spec.ts).
+  const unlimited = { max: Infinity, windowMs: 60_000 };
+  server = createApp(cfg, { limits: { device: unlimited, poll: unlimited } }).listen(
+    0,
+    '127.0.0.1',
+  );
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });

@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { apiResource, errorMessage, toQuery } from '../../core/api';
 import { contentDir, I18nService } from '../../core/i18n.service';
-import { SkillDetail } from '../../core/models';
+import { SkillDetail, StarState } from '../../core/models';
 import { createZip, saveBlob } from '../../core/zip-writer';
 import { shortName } from '../../core/role.service';
 import { ClientBadgesComponent } from '../../shared/client-badges/client-badges.component';
@@ -68,6 +68,37 @@ export class SkillDetailComponent {
   protected readonly bytes = formatBytes;
 
   private readonly http = inject(HttpClient);
+
+  /** The star button's state: from the page load, then updated at once on click. */
+  protected readonly star = linkedSignal<StarState | null>(() => {
+    const s = this.skill.latest();
+    return s ? { stars: s.stars, starred: s.starred } : null;
+  });
+  protected readonly starBusy = signal(false);
+  protected readonly starError = signal<string | null>(null);
+
+  /** Stars or unstars the skill; shows the change at once and undoes it if GitHub refuses. */
+  protected toggleStar(name: string): void {
+    const before = this.star();
+    if (!before || this.starBusy()) return;
+    const on = !before.starred;
+    this.star.set({ starred: on, stars: Math.max(0, before.stars + (on ? 1 : -1)) });
+    this.starBusy.set(true);
+    this.starError.set(null);
+    const url = `/api/skills/${encodeURIComponent(name)}/star`;
+    (on ? this.http.put<StarState>(url, null) : this.http.delete<StarState>(url)).subscribe({
+      next: (s) => {
+        this.star.set(s);
+        this.starBusy.set(false);
+      },
+      error: (e) => {
+        this.star.set(before);
+        this.starError.set(errorMessage(e));
+        this.starBusy.set(false);
+      },
+    });
+  }
+
   protected readonly downloading = signal(false);
   protected readonly downloadError = signal<string | null>(null);
 

@@ -39,7 +39,8 @@
     </div>
   </aside>
   @if (menuOpen()) {
-    <div class="fixed inset-0 z-30 bg-black/40 md:hidden" (click)="menuOpen.set(false)"></div>
+    <!-- Backdrop: a click outside closes the menu; keyboard users close it with the menu button, so it is hidden from screen readers. -->
+    <div class="fixed inset-0 z-30 bg-black/40 md:hidden" aria-hidden="true" (click)="menuOpen.set(false)"></div>
   }
 
   <div class="flex min-w-0 flex-1 flex-col md:ps-60">

@@ -19,7 +19,7 @@ import { TabDef, TabsComponent } from '../../shared/tabs/tabs.component';
 import { ValidationListComponent } from '../../shared/validation-list/validation-list.component';
 
 function stripFrontmatter(md: string): string {
-  const m = md.match(/^﻿?---\r?\n[\s\S]*?\r?\n---\r?\n?/);
+  const m = md.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/);
   return m ? md.slice(m[0].length) : md;
 }
 

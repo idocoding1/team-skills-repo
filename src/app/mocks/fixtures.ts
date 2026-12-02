@@ -1,4 +1,4 @@
-import { AuditEvent, SkillDetail, SubmissionDetail, User } from '../core/models';
+import { AuditEvent, StoredSkill, SubmissionDetail, User } from '../core/models';
 
 export interface ProjectDef {
   name: string;
@@ -11,7 +11,7 @@ export interface MockFixtures {
   users: User[];
   health: { status: string; skills_repo: string };
   /** Every published version of every skill, as GET /api/skills/:name?version= returned it. */
-  skills: Record<string, SkillDetail[]>;
+  skills: Record<string, StoredSkill[]>;
   /** File contents keyed by `${name}@${version}`, then by relative path. */
   skillFiles: Record<string, Record<string, string>>;
   submissions: SubmissionDetail[];

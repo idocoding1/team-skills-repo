@@ -17,7 +17,28 @@
         }
       </div>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      @if (star(); as st) {
+        <div class="inline-flex h-9 items-stretch overflow-hidden rounded-md border bg-card shadow-xs" [title]="i18n.tn('stars.count', st.stars)">
+          <button
+            type="button"
+            class="inline-flex cursor-pointer items-center gap-1.5 px-3 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-60"
+            [attr.aria-pressed]="st.starred"
+            [attr.aria-label]="i18n.t(st.starred ? 'stars.unstarAria' : 'stars.starAria', { name: s.name })"
+            [disabled]="starBusy()"
+            (click)="toggleStar(s.name)"
+          >
+            <app-icon name="star" [size]="st.starred ? 'size-4 text-amber-500 [&>svg]:fill-current' : 'size-4'" />
+            {{ i18n.t(st.starred ? 'stars.starred' : 'stars.star') }}
+          </button>
+          <span class="flex min-w-9 items-center justify-center border-s bg-muted/50 px-2.5 text-sm font-semibold tabular-nums" aria-live="polite">
+            {{ st.stars }}
+          </span>
+        </div>
+      }
+      @if (starError(); as err) {
+        <span class="text-xs text-destructive" role="alert">{{ err }}</span>
+      }
       @if (s.versions.length > 1) {
         <div class="relative">
           <select class="select h-9 w-36" [attr.aria-label]="i18n.t('common.version')" (change)="version.set($any($event.target).value)">

@@ -4,6 +4,7 @@ import { pollDeviceOnce, refreshUserToken, startDeviceFlow } from '../src/app/co
 import { ApiError, BinaryBody, MockDb, TextBody } from '../src/app/mocks/mock-db';
 import { ConfigError, loadConfig, type ServerConfig } from './config';
 import { AppTokens } from './github-app';
+import { rateLimit, type RateLimit } from './rate-limit';
 import {
   cookie,
   DEVICE_COOKIE,
@@ -23,7 +24,25 @@ import {
  * - a submission's pull request is opened with the signed-in user's own token, so they are its author;
  * - who is signed in comes from an encrypted HTTP-only cookie, and roles from team.json.
  */
-export function createApp(config: ServerConfig | (() => ServerConfig) = loadConfig) {
+export interface AppOptions {
+  /** Per-IP limits on the sign-in endpoints (defaults suit real use; tests lower them). */
+  limits?: { device?: RateLimit; poll?: RateLimit };
+}
+
+/** Starting a sign-in: 10 per 10 minutes. Polling: GitHub asks for one every 5 s, so 30 a minute. */
+const DEFAULT_LIMITS = {
+  device: { max: 10, windowMs: 10 * 60_000 },
+  poll: { max: 30, windowMs: 60_000 },
+};
+
+/** Shown to the browser when the server is not configured; the details go to the server log. */
+const NOT_CONFIGURED = 'The server is not configured yet. The details are in the server log.';
+
+export function createApp(
+  config: ServerConfig | (() => ServerConfig) = loadConfig,
+  options: AppOptions = {},
+) {
+  const limits = { ...DEFAULT_LIMITS, ...options.limits };
   let state: { cfg: ServerConfig; engine: MockDb; appGh: GitHubClient } | null = null;
   const ready = () => {
     if (!state) {
@@ -60,7 +79,13 @@ export function createApp(config: ServerConfig | (() => ServerConfig) = loadConf
     const origin = req.get('origin');
     if (req.method !== 'GET' && req.method !== 'HEAD' && origin) {
       const host = req.get('x-forwarded-host') ?? req.get('host');
-      if (new URL(origin).host !== host)
+      let originHost: string | null = null;
+      try {
+        originHost = new URL(origin).host; // "null" (sandboxed pages) and garbage do not parse
+      } catch {
+        /* refused below */
+      }
+      if (originHost !== host)
         return void res.status(403).json({ detail: 'Cross-site request refused' });
     }
     next();
@@ -80,12 +105,13 @@ export function createApp(config: ServerConfig | (() => ServerConfig) = loadConf
       const { cfg } = ready();
       res.json({ status: 'ok', skills_repo: `https://github.com/${cfg.repo}`, backend: true });
     } catch (e) {
-      res.status(503).json({ status: 'error', detail: (e as Error).message });
+      console.error('[api] health:', (e as Error).message);
+      res.status(503).json({ status: 'error', detail: NOT_CONFIGURED });
     }
   });
 
   // ------------------------------------------------------------------ sign-in (device flow)
-  app.post('/api/auth/device', async (req, res, next) => {
+  app.post('/api/auth/device', rateLimit(limits.device), async (req, res, next) => {
     try {
       const { cfg } = ready();
       const code = await startDeviceFlow(cfg.clientId, cfg.githubBase);
@@ -106,7 +132,7 @@ export function createApp(config: ServerConfig | (() => ServerConfig) = loadConf
     }
   });
 
-  app.post('/api/auth/poll', async (req, res, next) => {
+  app.post('/api/auth/poll', rateLimit(limits.poll), async (req, res, next) => {
     try {
       const { cfg, appGh } = ready();
       const device = open<DeviceState>(
@@ -159,9 +185,21 @@ export function createApp(config: ServerConfig | (() => ServerConfig) = loadConf
     }
   });
 
-  app.post('/api/auth/logout', (req, res) => {
+  app.post('/api/auth/logout', async (req, res) => {
     clearCookie(res, req, SESSION_COOKIE);
     clearCookie(res, req, DEVICE_COOKIE);
+    // With the client secret, also revoke the GitHub token, so a copied cookie or token stops
+    // working now rather than when it expires. Signing out succeeds even if GitHub does not answer.
+    try {
+      const { cfg } = ready();
+      const session = open<Session>(
+        parseCookies(req.get('cookie'))[SESSION_COOKIE],
+        cfg.sessionSecret,
+      );
+      if (session && cfg.clientSecret) await revokeToken(cfg, session.token);
+    } catch (e) {
+      console.error('[api] token revocation failed:', (e as Error).message);
+    }
     res.status(204).end();
   });
 
@@ -199,7 +237,11 @@ export function createApp(config: ServerConfig | (() => ServerConfig) = loadConf
           method: 'POST',
           headers: { 'content-type': req.get('content-type')! },
           body: new Uint8Array(req.body),
-        }).formData();
+        })
+          .formData()
+          .catch(() => {
+            throw new ApiError(400, 'The upload could not be read');
+          });
       }
       const result = await engine.handle({
         method: req.method,
@@ -228,11 +270,13 @@ export function createApp(config: ServerConfig | (() => ServerConfig) = loadConf
     res.status(401).json({ detail: 'Your sign-in has expired. Sign in again.' });
   };
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof ApiError)
       return void res.status(err.status).json({ detail: err.detail, errors: err.errors });
-    if (err instanceof ConfigError) return void res.status(503).json({ detail: err.message });
+    if (err instanceof ConfigError) {
+      console.error('[api]', err.message);
+      return void res.status(503).json({ detail: NOT_CONFIGURED });
+    }
     if (err instanceof GitHubError) return void res.status(502).json({ detail: err.message });
     if ((err as { type?: string })?.type === 'entity.too.large')
       return void res.status(413).json({ detail: 'Upload is too large' });
@@ -241,4 +285,21 @@ export function createApp(config: ServerConfig | (() => ServerConfig) = loadConf
   });
 
   return app;
+}
+
+/** DELETE /applications/{client_id}/token: GitHub's way to revoke a user token (needs the secret). */
+async function revokeToken(cfg: ServerConfig, token: string): Promise<void> {
+  const res = await fetch(`${cfg.apiBase}/applications/${cfg.clientId}/token`, {
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Basic ${Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64')}`,
+      'Content-Type': 'application/json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+    body: JSON.stringify({ access_token: token }),
+    signal: AbortSignal.timeout(5000),
+  });
+  // 404: the token was already revoked or had expired.
+  if (!res.ok && res.status !== 404) throw new Error(`GitHub answered ${res.status}`);
 }

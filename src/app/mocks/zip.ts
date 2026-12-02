@@ -10,13 +10,25 @@ export interface ZipEntry {
 
 export class ZipError extends Error {}
 
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
+/** Inflates, giving up as soon as the output passes `max` bytes (a ZIP bomb is never fully unpacked). */
+async function inflate(data: Uint8Array, max = Infinity): Promise<Uint8Array> {
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
-  void writer.write(data as BufferSource).then(() => writer.close());
+  void writer
+    .write(data as BufferSource)
+    .then(() => writer.close())
+    .catch(() => undefined);
   const reader = ds.readable.getReader();
   const chunks: Uint8Array[] = [];
-  for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+  let total = 0;
+  for (let r = await reader.read(); !r.done; r = await reader.read()) {
+    total += r.value.length;
+    if (total > max) {
+      void reader.cancel().catch(() => undefined);
+      throw new ZipError('A file unpacks to more than its size in the archive header');
+    }
+    chunks.push(r.value);
+  }
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   let offset = 0;
   for (const c of chunks) {
@@ -80,9 +92,12 @@ export async function readZip(file: Blob, limits?: ZipLimits): Promise<ZipEntry[
     if (limits) {
       files += 1;
       total += size;
-      if (files > limits.maxFiles) throw new ZipError(`Archive has more than ${limits.maxFiles} files`);
-      if (size > limits.maxFileBytes) throw new ZipError(`${path} is larger than ${limits.maxFileBytes / 1024 / 1024} MB`);
-      if (total > limits.maxTotalBytes) throw new ZipError(`Archive unpacks to more than ${limits.maxTotalBytes / 1024 / 1024} MB`);
+      if (files > limits.maxFiles)
+        throw new ZipError(`Archive has more than ${limits.maxFiles} files`);
+      if (size > limits.maxFileBytes)
+        throw new ZipError(`${path} is larger than ${limits.maxFileBytes / 1024 / 1024} MB`);
+      if (total > limits.maxTotalBytes)
+        throw new ZipError(`Archive unpacks to more than ${limits.maxTotalBytes / 1024 / 1024} MB`);
     }
 
     const localNameLen = view.getUint16(localOffset + 26, true);
@@ -91,11 +106,12 @@ export async function readZip(file: Blob, limits?: ZipLimits): Promise<ZipEntry[
     const raw = buf.subarray(start, start + compSize);
     let bytes: Uint8Array;
     if (method === 0) bytes = raw.slice();
-    else if (method === 8) bytes = await inflate(raw);
+    else if (method === 8) bytes = await inflate(raw, limits ? size : Infinity);
     else throw new ZipError(`Unsupported compression method ${method} for ${path}`);
 
     // The header's size is what was checked above; a file that inflates past it is refused.
-    if (limits && bytes.length !== size) throw new ZipError(`${path}: size does not match the archive header`);
+    if (limits && bytes.length !== size)
+      throw new ZipError(`${path}: size does not match the archive header`);
     const isSymlink = ((externalAttr >>> 16) & 0o170000) === 0o120000;
     entries.push({ path, bytes, isSymlink });
   }

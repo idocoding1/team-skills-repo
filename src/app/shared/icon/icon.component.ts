@@ -1,6 +1,6 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
-import { AlertTriangle, ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDot, ClipboardCheck, Clock, Columns2, Copy, Download, ExternalLink, Eye, FileArchive, FileCode, FileDiff, FileStack, Files, FileText, FilterX, FolderTree, GitCommit, Globe, History, Info, KeyRound, Languages, LayoutDashboard, LogIn, LogOut, Menu, Monitor, Moon, RotateCw, Rows2, Search, Settings, ShieldAlert, ShieldCheck, Sun, Terminal, UnfoldVertical, Upload, X, XCircle } from 'lucide-static';
+import { AlertTriangle, ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDot, ClipboardCheck, Clock, Columns2, Copy, Download, ExternalLink, Eye, FileArchive, FileCode, FileDiff, FileStack, Files, FileText, FilterX, FolderTree, GitCommit, Globe, History, Info, KeyRound, Languages, LayoutDashboard, LogIn, LogOut, Menu, Monitor, Moon, RotateCw, Rows2, Search, Settings, ShieldAlert, ShieldCheck, Star, Sun, Terminal, UnfoldVertical, Upload, X, XCircle } from 'lucide-static';
 
 /** Lucide icons (ISC license) as static SVG strings. Trusted: bundled at build time, never user input. */
 const ICONS = {
@@ -46,6 +46,7 @@ const ICONS = {
   settings: Settings,
   'shield-alert': ShieldAlert,
   'shield-check': ShieldCheck,
+  star: Star,
   sun: Sun,
   terminal: Terminal,
   unfold: UnfoldVertical,
