@@ -1,11 +1,11 @@
 # Lint, tests and a production build on every push and pull request.
-# In GitHub: Settings → Rules → Rulesets on main → require the "ci" status check,
-# so Netlify only ever deploys a main that passed.
+# Netlify deploys the `app` branch; check the Actions tab before relying on a deploy.
 name: ci
 
 on:
   push:
-    branches: [main]
+    # `app` is the branch Netlify deploys (the code lives in the skills repository).
+    branches: [main, app]
   pull_request:
 
 permissions:
