@@ -186,6 +186,12 @@ export interface SubmissionComment {
   created_at: string;
   /** The comment on github.com; null without GitHub sync. */
   url: string | null;
+  /** The comment that started the thread this one replies in; null when it starts a thread. */
+  reply_to: number | null;
+  /** The thread is resolved (set on the comment that started it). */
+  resolved: boolean;
+  /** Written by an app (e.g. a deploy bot): shown, but never needs resolving. */
+  bot: boolean;
 }
 
 export interface AuditEvent {

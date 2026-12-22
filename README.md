@@ -71,10 +71,15 @@ access within a minute.
 
 ## Comments
 
-Every submission has a **Comments** tab, where its submitter and the Team Leads can discuss it before
-(or after) a decision. Comments are ordinary comments on the submission's pull request, posted with
-the person's own GitHub account, so replies written on github.com show up in the app too. Comments on
-specific lines of the diff made on github.com are not shown.
+Every submission has a **Comments** tab, where its submitter and the Team Leads can discuss it. Each
+comment starts a thread that people can reply in, and **every thread must be resolved before the
+submission can be approved**. A thread is resolved (or reopened) by whoever started it or by a Team
+Lead, so a submitter cannot dismiss a reviewer's comment. Rejecting does not need this.
+
+Comments are ordinary comments on the submission's pull request, posted with the person's own GitHub
+account. Resolving marks the comment as resolved on GitHub, which hides it there; hiding a comment on
+github.com also counts. A comment written on github.com starts its own thread here. Comments by bots
+are shown but never block approval. Comments on lines of the diff made on github.com are not shown.
 
 ## Stars
 

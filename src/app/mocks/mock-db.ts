@@ -1,5 +1,6 @@
 import { Approval, AuditEvent, Client, Facets, FileEntry, Project, SkillDetail, SkillScope, SkillSummary, StarState, StoredSkill, Stats, SubmissionComment, SubmissionCompare, SubmissionDetail, User } from '../core/models';
 import { github, GitHubClient, PublishedSkill, PullRequestComment, REJECTION_COMMENT, RemoteSubmission, StarIssue, TeamConfig } from '../core/github';
+import { openThreadCount, toThreads } from '../core/comment-threads';
 import { createZip } from '../core/zip-writer';
 import type { MockFixtures, ProjectDef } from './fixtures';
 import { analyzeCompatibility, isValidSkillName, splitFrontmatter, validateSkillFiles } from './skill-format';
@@ -464,7 +465,9 @@ export class MockDb {
       if (get && seg[2] === 'files' && seg.length > 3) return this.submissionFile(user, id, seg.slice(3).join('/'));
       if (get && seg[2] === 'compare' && seg.length === 3) return this.compare(user, id);
       if (get && seg[2] === 'comments' && seg.length === 3) return this.listComments(user, id);
-      if (post && seg[2] === 'comments' && seg.length === 3) return this.addComment(user, id, (req.body as { body?: unknown } | null)?.body, req.gh);
+      if (post && seg[2] === 'comments' && seg.length === 3) return this.addComment(user, id, req.body as { body?: unknown; reply_to?: unknown } | null, req.gh);
+      if ((method === 'PUT' || method === 'DELETE') && seg[2] === 'comments' && seg[4] === 'resolved' && seg.length === 5)
+        return this.setResolved(user, id, Number(seg[3]), method === 'PUT', req.gh);
       if (post && seg[2] === 'approve') return this.approve(user, id, (req.body as { comment?: string } | null)?.comment ?? '');
       if (post && seg[2] === 'reject') return this.reject(user, id, (req.body as { comment?: string } | null)?.comment ?? '');
       if (post && seg[2] === 'retry-publish') return this.retryPublish(user, id);
@@ -977,41 +980,74 @@ export class MockDb {
 
   // ------------------------------------------------------------------ comments
   private commentOut(c: PullRequestComment): SubmissionComment {
-    return { id: c.id, author: clone(this.teamUser(c.login)), body: c.body, created_at: c.createdAt, url: c.url };
+    return { id: c.id, author: clone(this.teamUser(c.login)), body: c.body, created_at: c.createdAt, url: c.url, reply_to: c.replyTo, resolved: c.resolved, bot: c.bot };
   }
 
-  /** The discussion on a submission's PR, read from GitHub each time. The submitter and Team Leads see it. */
-  private async listComments(user: User, id: number): Promise<SubmissionComment[]> {
-    const sub = this.submissionDetail(user, id);
-    if (!sub.github) return clone(this.localComments.get(id) ?? []);
+  /** The PR's comments, read from GitHub each time, without the app's own rejection comment (shown as the decision). */
+  private async readComments(sub: SubmissionDetail): Promise<PullRequestComment[]> {
     try {
-      const comments = await this.gh.listComments(sub.github.number);
-      // The app's own rejection comment is already shown as the review decision.
-      return comments.filter((c) => !REJECTION_COMMENT.test(c.body)).map((c) => this.commentOut(c));
+      return (await this.gh.listComments(sub.github!.number)).filter((c) => !REJECTION_COMMENT.test(c.body));
     } catch (e) {
-      throw new ApiError(502, e instanceof Error ? e.message : String(e));
+      throw new ApiError(502, `Could not read the comments: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
+  private async commentsOf(sub: SubmissionDetail): Promise<SubmissionComment[]> {
+    if (!sub.github) return clone(this.localComments.get(sub.id) ?? []);
+    return (await this.readComments(sub)).map((c) => this.commentOut(c));
+  }
+
+  /** The discussion on a submission. The submitter and Team Leads see it. */
+  private async listComments(user: User, id: number): Promise<SubmissionComment[]> {
+    return this.commentsOf(this.submissionDetail(user, id));
+  }
+
   /** Comments as the user, with their own token (server: from their session), so GitHub records the author. */
-  private async addComment(user: User, id: number, raw: unknown, userGh?: GitHubClient): Promise<SubmissionComment> {
+  private async addComment(user: User, id: number, req: { body?: unknown; reply_to?: unknown } | null, userGh?: GitHubClient): Promise<SubmissionComment> {
     const sub = this.submissionDetail(user, id);
-    const body = typeof raw === 'string' ? raw.trim() : '';
+    const body = typeof req?.body === 'string' ? req.body.trim() : '';
     if (!body) throw new ApiError(422, 'Write a comment first');
     if (body.length > MAX_COMMENT_CHARS) throw new ApiError(422, `A comment can be up to ${MAX_COMMENT_CHARS} characters`);
     // Otherwise a submitter's comment could be read back as a Team Lead's rejection.
     if (REJECTION_COMMENT.test(body)) throw new ApiError(422, "A comment cannot start with the app's rejection text");
+    // Nor may the text carry the app's own hidden markers (which thread a reply belongs to).
+    if (body.includes('<!-- team-skills-hub:')) throw new ApiError(422, "A comment cannot contain the app's hidden markers");
+    let replyTo: number | null = null;
+    if (req?.reply_to !== undefined && req.reply_to !== null) {
+      const thread = toThreads(await this.commentsOf(sub)).find((t) => t.root.id === req.reply_to);
+      if (!thread) throw new ApiError(404, 'The comment you are replying to no longer exists');
+      replyTo = thread.root.id;
+    }
     if (!sub.github) {
       const list = this.localComments.get(id) ?? [];
-      const comment: SubmissionComment = { id: list.length + 1, author: clone(user), body, created_at: now(), url: null };
+      const comment: SubmissionComment = { id: list.length + 1, author: clone(user), body, created_at: now(), url: null, reply_to: replyTo, resolved: false, bot: false };
       this.localComments.set(id, [...list, comment]);
       return clone(comment);
     }
     try {
-      return this.commentOut(await (userGh ?? this.gh).addComment(sub.github.number, body));
+      return this.commentOut(await (userGh ?? this.gh).addComment(sub.github.number, body, replyTo));
     } catch (e) {
       throw new ApiError(502, e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /** Resolves or reopens a thread: whoever started it, or a Team Lead (so a submitter cannot dismiss a reviewer's comment). */
+  private async setResolved(user: User, id: number, commentId: number, resolved: boolean, userGh?: GitHubClient): Promise<SubmissionComment> {
+    const sub = this.submissionDetail(user, id);
+    const raw = sub.github ? await this.readComments(sub) : [];
+    const comments = sub.github ? raw.map((c) => this.commentOut(c)) : (this.localComments.get(id) ?? []);
+    const root = toThreads(comments).find((t) => t.root.id === commentId)?.root;
+    if (!root) throw new ApiError(404, 'Comment not found');
+    if (user.role !== 'team_lead' && !same(root.author, user)) throw new ApiError(403, 'Only the person who started this thread or a Team Lead can do this');
+    if (root.resolved !== resolved && sub.github) {
+      try {
+        await (userGh ?? this.gh).setCommentResolved(raw.find((c) => c.id === commentId)!.nodeId, resolved);
+      } catch (e) {
+        throw new ApiError(502, e instanceof Error ? e.message : String(e));
+      }
+    }
+    root.resolved = resolved;
+    return clone(root);
   }
 
   // ------------------------------------------------------------------ review
@@ -1033,6 +1069,9 @@ export class MockDb {
   }
 
   private async approve(user: User, id: number, comment: string): Promise<SubmissionDetail> {
+    const open = openThreadCount(await this.commentsOf(this.reviewable(user, id, 'approved')));
+    if (open) throw new ApiError(409, `Resolve all comments before approving (${open} still open)`);
+    // Checked again: someone else may have decided while the comments were being read.
     const sub = this.reviewable(user, id, 'approved');
     const latest = this.latest(sub.skill_name);
     if (latest && cmpSemver(sub.version, latest.version) <= 0) {

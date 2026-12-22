@@ -40,7 +40,7 @@
       <!-- Actions, top right like Bitbucket's Approve button -->
       <div class="flex shrink-0 flex-wrap items-center gap-2">
         @if (canReview()) {
-          <button type="button" class="btn btn-success" [disabled]="busy()" (click)="act('approve')">
+          <button type="button" class="btn btn-success" [disabled]="busy() || openThreads() > 0" [attr.aria-describedby]="openThreads() ? 'must-resolve' : null" (click)="act('approve')">
             <app-icon name="check" /> {{ busy() === 'approve' ? i18n.t('sub.publishing') : i18n.t('sub.approve') }}
           </button>
           <button type="button" class="btn btn-outline" [class.border-destructive]="rejecting()" [disabled]="busy()" (click)="rejecting.set(!rejecting())">
@@ -58,6 +58,12 @@
       </div>
     </div>
 
+    @if (canReview() && openThreads()) {
+      <p id="must-resolve" class="mt-3 text-sm text-muted-foreground">
+        {{ i18n.t('comments.mustResolve', { n: openThreads() }) }}
+        <button type="button" class="cursor-pointer text-primary hover:underline" (click)="tab.set('comments')">{{ i18n.t('comments.show') }}</button>
+      </p>
+    }
     @if (rejecting() && canReview()) {
       <div class="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
         <label class="label mb-2" for="comment">{{ i18n.t('sub.comment') }}</label>
@@ -218,10 +224,11 @@
         <app-submission-comments
           [comments]="comments.latest()"
           [loadError]="commentsError()"
-          [sendError]="sendError()"
-          [sending]="sending()"
-          [(draft)]="draft"
-          (send)="sendComment()"
+          [failed]="commentFailed()"
+          [busy]="commentBusy()"
+          [(drafts)]="drafts"
+          (send)="sendComment($event)"
+          (resolve)="resolveThread($event.id, $event.resolved)"
         />
       }
       @case ('instructions') {

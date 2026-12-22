@@ -79,9 +79,31 @@ describe('SubmissionDetailComponent comments', () => {
 
     button().click();
     await settle(f);
-    expect(el.querySelector('app-submission-comments article strong')?.textContent).toBe('review');
+    expect(el.querySelector('app-submission-comments article app-markdown strong')?.textContent).toBe('review');
     expect(el.querySelector('#tab-comments')?.textContent).toContain('Comments (1)');
     expect(el.textContent).not.toContain('GitHub is down');
     expect(box().value).toBe('');
+
+    // Alice started this thread, so she can reply in it, resolve it and reopen it.
+    const act = async (name: string) => {
+      el.querySelector<HTMLButtonElement>(`article [data-action="${name}"]`)!.click();
+      await settle(f);
+    };
+    await act('reply');
+    const reply = el.querySelector<HTMLTextAreaElement>('article textarea')!;
+    reply.value = 'Any news?';
+    reply.dispatchEvent(new Event('input'));
+    await settle(f);
+    el.querySelector<HTMLButtonElement>('article button[type="submit"]')!.click();
+    await settle(f);
+    expect(el.querySelectorAll('article')).toHaveLength(1);
+    expect(el.querySelector('[data-reply]')?.textContent).toContain('Any news?');
+    expect(el.querySelector('article textarea')).toBeNull();
+    expect(el.querySelector('#tab-comments .badge')?.textContent).toBe('1');
+    await act('resolve');
+    expect(el.querySelector('#tab-comments .badge')).toBeNull();
+    expect(el.querySelector('article app-markdown')).toBeNull(); // folded
+    await act('resolve');
+    expect(el.querySelector('#tab-comments .badge')?.textContent).toBe('1');
   });
 });

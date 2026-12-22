@@ -61,10 +61,14 @@ changes is a branch, a commit, a pull request, a comment, or a merge there.
   unlocked first);
   the 👍 reaction is added or removed with the user's own token, so GitHub records who starred.
   If two first stars race, the older issue wins and the newer one is closed.
-- **Comments.** `GET` / `POST /api/submissions/<id>/comments`, for the submitter and Team Leads. Read
-  with the App's token on every request, posted with the user's own. The comment `reject` posts is
-  left out (it is shown as the decision), and a comment written like it is refused, because that text
-  is how a rejection is read back.
+- **Comments.** `GET` / `POST /api/submissions/<id>/comments`, and `PUT` / `DELETE
+  …/comments/<comment>/resolved`, for the submitter and Team Leads. Read with the App's token on every
+  request; posted and resolved with the user's own. A thread is a PR comment plus the comments that end
+  with the marker `<!-- team-skills-hub:reply-to:<id> -->`; resolved = minimized on GitHub (GraphQL
+  `minimizeComment`, classifier `RESOLVED`). Approve re-reads the comments and answers 409 while a
+  thread is open, or 502 if they cannot be read. The comment `reject` posts is left out (it is shown as
+  the decision), and a comment written like it is refused, because that text is how a rejection is
+  read back.
 - **Caching.** Each function instance reads the catalog once and re-reads it only when `main` moves;
   `team.json` is cached for a minute and star counts for 30 seconds. If star counts cannot be read
 (for example the App lacks the Issues permission), the catalog still loads with the last known counts.

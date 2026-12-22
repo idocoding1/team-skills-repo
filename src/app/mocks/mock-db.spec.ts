@@ -164,6 +164,32 @@ describe('MockDb', () => {
     }
   });
 
+  it('blocks approval until every thread is resolved', async () => {
+    const all = (await call('bob', 'GET', '/api/submissions?scope=all')) as Submission[];
+    const sub = all.find((s) => s.submitter.username === 'alice' && s.status === 'pending')!;
+    const url = `/api/submissions/${sub.id}`;
+    const say = (who: string, body: string, reply_to?: number) =>
+      call(who, 'POST', `${url}/comments`, { body, reply_to }) as Promise<SubmissionComment>;
+    const lead = await say('bob', 'Add an example');
+    const own = await say('alice', 'Is the name ok?');
+    const reply = await say('alice', 'Added', lead.id);
+    expect(reply.reply_to).toBe(lead.id);
+    expect((await fail(say('alice', 'x', reply.id))).status).toBe(404);
+    expect((await fail(say('alice', 'x <!-- team-skills-hub:reply-to:1 -->'))).status).toBe(422);
+
+    const approve = () => call('bob', 'POST', `${url}/approve`, { comment: '' });
+    const blocked = await fail(approve());
+    expect(blocked.status).toBe(409);
+    expect(blocked.detail).toContain('2 still open'); // a reply is not a thread of its own
+    expect((await fail(call('alice', 'PUT', `${url}/comments/${lead.id}/resolved`))).status).toBe(403);
+    await call('alice', 'PUT', `${url}/comments/${own.id}/resolved`);
+    await call('bob', 'PUT', `${url}/comments/${lead.id}/resolved`);
+    await call('bob', 'DELETE', `${url}/comments/${lead.id}/resolved`);
+    expect((await fail(approve())).detail).toContain('1 still open');
+    await call('bob', 'PUT', `${url}/comments/${lead.id}/resolved`);
+    expect(((await approve()) as Submission).status).toBe('published');
+  });
+
   it('approves an update and publishes the new version', async () => {
     const all = (await call('bob', 'GET', '/api/submissions?scope=all')) as Submission[];
     const update = all.find((s) => s.skill_name === 'sql-style-guide' && s.status === 'pending')!;
@@ -358,6 +384,7 @@ describe('MockDb', () => {
       vi.spyOn(github, 'listSubmissionPullRequests').mockResolvedValue([]);
       vi.spyOn(github, 'listPublishedSkills').mockResolvedValue({ head: 'h', skills: [] });
       vi.spyOn(github, 'mainHead').mockResolvedValue('h');
+      vi.spyOn(github, 'listComments').mockResolvedValue([]);
       // Roles now always come from team.json in GitHub mode: the fixture users by default.
       vi.spyOn(github, 'team').mockResolvedValue({ leads: ['bob'], members: ['alice', 'dana'] });
     });
@@ -541,6 +568,23 @@ describe('MockDb', () => {
       })) as Submission;
       expect(res.status).toBe('published');
       expect(merge.mock.calls[0][1]).toEqual(remote().pr);
+    });
+
+    it('does not approve when a comment is open or cannot be read; bots do not count', async () => {
+      vi.spyOn(github, 'team').mockResolvedValue({ leads: ['lead'], members: [] });
+      vi.mocked(github.listSubmissionPullRequests).mockResolvedValue([remote()]);
+      const merge = vi.spyOn(github, 'publish').mockResolvedValue('d'.repeat(40));
+      const pending = (await call('lead', 'GET', '/api/approvals/pending')) as Submission[];
+      const { id } = pending.find((x) => x.github?.number === 12)!;
+      const approve = () => call('lead', 'POST', `/api/submissions/${id}/approve`, { comment: '' });
+      const c = { id: 5, nodeId: 'n', login: 'x', bot: false, body: 'hi', replyTo: null, resolved: false, createdAt: '2026-12-01T00:00:00Z', url: 'u' };
+      vi.mocked(github.listComments).mockResolvedValueOnce([c]);
+      expect((await fail(approve())).detail).toContain('1 still open');
+      vi.mocked(github.listComments).mockRejectedValueOnce(new GitHubError('down'));
+      expect((await fail(approve())).status).toBe(502);
+      expect(merge).not.toHaveBeenCalled();
+      vi.mocked(github.listComments).mockResolvedValueOnce([{ ...c, bot: true }]);
+      expect(((await approve()) as Submission).status).toBe('published');
     });
 
     it('marks a PR with an approval record as approved-but-not-merged, ready to retry', async () => {

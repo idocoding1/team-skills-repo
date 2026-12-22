@@ -437,3 +437,50 @@ describe('GitHubClient stars', () => {
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 });
+
+describe('GitHubClient comments', () => {
+  const client = new GitHubClient({ repo: 'o/r', token: 't' });
+  afterEach(() => vi.unstubAllGlobals());
+  const answers = (...bodies: unknown[]) => {
+    const sent: { url: string; body: { query?: string; body?: string; variables?: Record<string, unknown> } }[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify(bodies.shift()), { status: 200 });
+    });
+    return sent;
+  };
+  const page = (id: number, body: string, endCursor: string | null, over = {}) => ({
+    data: {
+      repository: {
+        pullRequest: {
+          comments: {
+            nodes: [{ id: `n${id}`, fullDatabaseId: String(id), body, createdAt: 'd', url: 'u', isMinimized: false, author: { login: 'dana', __typename: 'User' }, ...over }],
+            pageInfo: { hasNextPage: !!endCursor, endCursor },
+          },
+        },
+      },
+    },
+  });
+
+  it('reads every page, with replies, resolved threads and deleted accounts', async () => {
+    const sent = answers(
+      page(3_000_000_000, 'Why?', 'c1', { isMinimized: true }),
+      page(3_000_000_001, 'Because\n\n<!-- team-skills-hub:reply-to:3000000000 -->', null, { author: null }),
+    );
+    expect(await client.listComments(7)).toMatchObject([
+      { id: 3_000_000_000, body: 'Why?', replyTo: null, resolved: true, login: 'dana' },
+      { id: 3_000_000_001, body: 'Because', replyTo: 3_000_000_000, resolved: false, login: 'ghost' },
+    ]);
+    expect(sent.map((x) => x.body.variables!['after'])).toEqual([null, 'c1']);
+  });
+
+  it('marks a reply on GitHub, and reports GraphQL errors sent with status 200', async () => {
+    const sent = answers(
+      { id: 9, node_id: 'n9', body: 'ok\n\n<!-- team-skills-hub:reply-to:5 -->', html_url: 'u', created_at: 'd', user: { login: 'dana' } },
+      { data: null, errors: [{ message: 'Resource not accessible by integration' }] },
+    );
+    expect(await client.addComment(7, 'ok', 5)).toMatchObject({ id: 9, body: 'ok', replyTo: 5 });
+    expect(sent[0].body.body).toContain('reply-to:5');
+    await expect(client.setCommentResolved('n9', true)).rejects.toThrow(/not accessible/);
+  });
+});

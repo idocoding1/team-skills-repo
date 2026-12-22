@@ -1,7 +1,9 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
 import { apiResource, errorMessage } from '../../core/api';
+import { openThreadCount } from '../../core/comment-threads';
 import { contentDir, I18nService } from '../../core/i18n.service';
 import { SubmissionComment, SubmissionCompare, SubmissionDetail } from '../../core/models';
 import { RoleService, shortName } from '../../core/role.service';
@@ -17,7 +19,7 @@ import { ScopeBadgeComponent } from '../../shared/scope-badge/scope-badge.compon
 import { StatusBadgeComponent } from '../../shared/status-badge/status-badge.component';
 import { TabDef, TabsComponent } from '../../shared/tabs/tabs.component';
 import { ValidationListComponent } from '../../shared/validation-list/validation-list.component';
-import { SubmissionCommentsComponent } from '../submission-comments/submission-comments.component';
+import { CommentTarget, SubmissionCommentsComponent } from '../submission-comments/submission-comments.component';
 
 function stripFrontmatter(md: string): string {
   const m = md.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/);
@@ -68,10 +70,12 @@ export class SubmissionDetailComponent {
   protected readonly rejecting = signal(false);
   protected readonly busy = signal<'approve' | 'reject' | 'retry' | null>(null);
   protected readonly actionError = signal<string | null>(null);
-  /** The comment being written; kept while switching tabs, cleared for another submission. */
-  protected readonly draft = linkedSignal<string, string>({ source: this.id, computation: () => '' });
-  protected readonly sending = signal(false);
-  protected readonly sendError = signal<string | null>(null);
+  /** Threads that block approval. */
+  protected readonly openThreads = computed(() => openThreadCount(this.comments.latest() ?? []));
+  /** Comments and replies being written; kept while switching tabs, cleared for another submission. */
+  protected readonly drafts = linkedSignal<string, Partial<Record<CommentTarget, string>>>({ source: this.id, computation: () => ({}) });
+  protected readonly commentBusy = signal<CommentTarget | null>(null);
+  protected readonly commentFailed = signal<{ at: CommentTarget; message: string } | null>(null);
   protected readonly short = shortName;
   protected readonly dir = contentDir;
 
@@ -130,7 +134,7 @@ export class SubmissionDetailComponent {
     return [
       { id: 'overview', label: this.i18n.t('pr.overview') },
       { id: 'changes', icon: 'file-diff', label: `${this.i18n.t('pr.filesChanged')}${this.compare.latest() ? ` (${n})` : ''}` },
-      { id: 'comments', icon: 'message-square', label: `${this.i18n.t('comments.title')}${this.comments.latest() ? ` (${this.comments.latest()!.length})` : ''}` },
+      { id: 'comments', icon: 'message-square', label: `${this.i18n.t('comments.title')}${this.comments.latest() ? ` (${this.comments.latest()!.length})` : ''}`, badge: this.openThreads() || null },
       { id: 'instructions', label: this.i18n.t('common.instructions') },
       { id: 'files', label: `${this.i18n.t('common.files')} (${s?.files.length ?? 0})` },
       { id: 'checks', label: this.i18n.t('pr.checks'), badge: this.warnings() || null },
@@ -141,23 +145,41 @@ export class SubmissionDetailComponent {
     return shortName(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
   }
 
-  protected sendComment(): void {
+  protected sendComment(at: CommentTarget): void {
+    const body = { body: this.drafts()[at] ?? '', reply_to: at === 'new' ? null : at };
+    this.changeComments(at, this.http.post<SubmissionComment>(this.commentsUrl(), body), (list, c) => {
+      this.drafts.set({ ...this.drafts(), [at]: '' });
+      return [...list, c];
+    });
+  }
+
+  protected resolveThread(id: number, resolved: boolean): void {
+    const url = `${this.commentsUrl()}/${id}/resolved`;
+    const request = resolved ? this.http.put<SubmissionComment>(url, null) : this.http.delete<SubmissionComment>(url);
+    this.changeComments(id, request, (list, c) => list.map((x) => (x.id === c.id ? c : x)));
+  }
+
+  private commentsUrl(): string {
+    return `/api/submissions/${encodeURIComponent(this.id())}/comments`;
+  }
+
+  /** Runs a comment request and shows its result without re-reading the list (GitHub's can lag a moment behind). */
+  private changeComments(at: CommentTarget, request: Observable<SubmissionComment>, apply: (list: SubmissionComment[], c: SubmissionComment) => SubmissionComment[]): void {
     const id = this.id();
-    this.sending.set(true);
-    this.sendError.set(null);
-    this.http.post<SubmissionComment>(`/api/submissions/${encodeURIComponent(id)}/comments`, { body: this.draft() }).subscribe({
+    this.commentBusy.set(at);
+    this.commentFailed.set(null);
+    request.subscribe({
       next: (c) => {
-        this.sending.set(false);
+        this.commentBusy.set(null);
         if (this.id() !== id) return;
-        this.draft.set('');
-        // GitHub's list can lag a moment behind, so show the new comment without re-reading it.
         const shown = this.comments.hasValue() ? this.comments.value() : undefined;
-        if (shown) this.comments.set([...shown, c]);
+        const next = apply(shown ?? [], c);
+        if (shown) this.comments.set(next);
         else this.comments.reload();
       },
       error: (e) => {
-        this.sending.set(false);
-        if (this.id() === id) this.sendError.set(errorMessage(e));
+        this.commentBusy.set(null);
+        if (this.id() === id) this.commentFailed.set({ at, message: errorMessage(e) });
       },
     });
   }
@@ -178,6 +200,8 @@ export class SubmissionDetailComponent {
       },
       error: (e) => {
         this.actionError.set(errorMessage(e));
+        // Refused because of a comment this page has not seen yet? Show it.
+        if (kind === 'approve') this.comments.reload();
         this.busy.set(null);
       },
     });

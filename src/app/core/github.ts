@@ -148,30 +148,60 @@ export interface Star {
  */
 export const REJECTION_COMMENT = /^Rejected by (\S+) in Team Skills Hub:\s*([\s\S]*)$/;
 
+/** Ends a reply's text on GitHub (invisible there): which comment's thread it belongs to. */
+const REPLY_MARKER = /\s*<!-- team-skills-hub:reply-to:(\d+) -->\s*$/;
+
 /** A comment on a submission's pull request. */
 export interface PullRequestComment {
   id: number;
+  /** GitHub's global id, for the GraphQL API. */
+  nodeId: string;
   login: string;
+  bot: boolean;
+  /** Without the reply marker. */
   body: string;
+  replyTo: number | null;
+  /** Hidden on GitHub ("marked as resolved"). */
+  resolved: boolean;
   createdAt: string;
   url: string;
 }
 
-interface RawComment {
-  id: number;
-  body: string | null;
-  html_url: string;
-  created_at: string;
-  user: { login: string } | null;
+/** Splits a comment's text on GitHub into what the person wrote and the thread it replies in. */
+function splitReply(raw: string): { body: string; replyTo: number | null } {
+  const m = REPLY_MARKER.exec(raw);
+  return m ? { body: raw.slice(0, m.index), replyTo: Number(m[1]) } : { body: raw, replyTo: null };
 }
 
-const toComment = (c: RawComment): PullRequestComment => ({
-  id: c.id,
-  login: c.user?.login ?? 'ghost', // GitHub's name for deleted accounts
-  body: c.body ?? '',
-  createdAt: c.created_at,
-  url: c.html_url,
-});
+const COMMENTS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      comments(first: 100, after: $after) {
+        nodes { id fullDatabaseId body createdAt url isMinimized author { login __typename } }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}`;
+
+interface CommentsPage {
+  repository: {
+    pullRequest: {
+      comments: {
+        nodes: {
+          id: string;
+          fullDatabaseId: string;
+          body: string;
+          createdAt: string;
+          url: string;
+          isMinimized: boolean;
+          author: { login: string; __typename: string } | null;
+        }[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    } | null;
+  } | null;
+}
 
 /** An open submission pull request, read back from GitHub. */
 export interface RemoteSubmission {
@@ -795,21 +825,69 @@ export class GitHubClient {
 
   /** The PR's conversation, oldest first (not comments on lines of the diff). */
   async listComments(pr: number): Promise<PullRequestComment[]> {
+    // GraphQL, because REST does not say whether a comment is resolved.
+    const [owner, name] = this.settings().repo.split('/');
     const out: PullRequestComment[] = [];
-    for (let page = 1; page <= 10; page++) {
-      const comments = await this.call<RawComment[]>(
-        'GET',
-        `/issues/${pr}/comments?per_page=100&page=${page}`,
-      );
-      out.push(...comments.map(toComment));
-      if (comments.length < 100) break;
-    }
+    let after: string | null = null;
+    do {
+      const data: CommentsPage = await this.graphql<CommentsPage>(COMMENTS_QUERY, {
+        owner,
+        name,
+        number: pr,
+        after,
+      });
+      const page = data.repository?.pullRequest?.comments;
+      if (!page) throw new GitHubError(`Pull request #${pr} was not found`, 404);
+      for (const c of page.nodes) {
+        out.push({
+          id: Number(c.fullDatabaseId),
+          nodeId: c.id,
+          login: c.author?.login ?? 'ghost', // GitHub's name for deleted accounts
+          bot: c.author?.__typename === 'Bot',
+          ...splitReply(c.body),
+          resolved: c.isMinimized,
+          createdAt: c.createdAt,
+          url: c.url,
+        });
+      }
+      after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+    } while (after);
     return out;
   }
 
-  /** Comments on the PR as the token's owner. */
-  async addComment(pr: number, body: string): Promise<PullRequestComment> {
-    return toComment(await this.call<RawComment>('POST', `/issues/${pr}/comments`, { body }));
+  /** Comments on the PR as the token's owner; `replyTo` puts it in that comment's thread. */
+  async addComment(pr: number, text: string, replyTo: number | null): Promise<PullRequestComment> {
+    const c = await this.call<{
+      id: number;
+      node_id: string;
+      body: string | null;
+      html_url: string;
+      created_at: string;
+      user: { login: string; type?: string } | null;
+    }>('POST', `/issues/${pr}/comments`, {
+      body:
+        replyTo === null ? text : `${text}\n\n<!-- team-skills-hub:reply-to:${replyTo} -->`,
+    });
+    return {
+      id: c.id,
+      nodeId: c.node_id,
+      login: c.user?.login ?? 'ghost',
+      bot: c.user?.type === 'Bot',
+      ...splitReply(c.body ?? ''),
+      resolved: false,
+      createdAt: c.created_at,
+      url: c.html_url,
+    };
+  }
+
+  /** Marks a comment as resolved on GitHub (which hides it there), or shows it again. */
+  async setCommentResolved(nodeId: string, resolved: boolean): Promise<void> {
+    await this.graphql(
+      resolved
+        ? 'mutation($id: ID!) { minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { clientMutationId } }'
+        : 'mutation($id: ID!) { unminimizeComment(input: { subjectId: $id }) { clientMutationId } }',
+      { id: nodeId },
+    );
   }
 
   /** Comments the reviewer's feedback on the PR and closes it. */
@@ -832,6 +910,20 @@ export class GitHubClient {
 
   private call<T = unknown>(method: string, path: string, body?: unknown, raw = false): Promise<T> {
     return this.request<T>(method, `${this.api}/repos/${this.settings().repo}${path}`, body, raw);
+  }
+
+  /** GraphQL reports most failures in the body of a 200 answer. */
+  private async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+    const res = await this.request<{ data?: T | null; errors?: { message: string }[] }>(
+      'POST',
+      `${this.api}/graphql`,
+      { query, variables },
+    );
+    if (res.errors?.length || !res.data)
+      throw new GitHubError(
+        `GitHub: ${res.errors?.map((e) => e.message).join('; ') || 'empty answer'}`,
+      );
+    return res.data;
   }
 
   /** Renews an expiring "Sign in with GitHub" token a minute before it runs out. */

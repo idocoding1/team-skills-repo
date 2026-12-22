@@ -1,20 +1,82 @@
+<ng-template #comment let-c>
+  <header class="mb-2 flex flex-wrap items-center gap-x-2 text-sm">
+    <span class="font-medium"><bdi>{{ short(c.author.display_name) }}</bdi></span>
+    @if (c.bot) {
+      <span class="badge badge-secondary">{{ i18n.t('comments.bot') }}</span>
+    }
+    <span class="text-xs text-muted-foreground">{{ i18n.date(c.created_at) }}</span>
+    @if (c.url) {
+      <a class="text-muted-foreground hover:text-foreground" [href]="c.url" target="_blank" rel="noreferrer" [attr.aria-label]="i18n.t('comments.openGitHub')" [title]="i18n.t('comments.openGitHub')">
+        <app-icon name="external-link" size="size-3.5" />
+      </a>
+    }
+  </header>
+  <app-markdown [source]="c.body" />
+</ng-template>
+
 <div class="flex max-w-4xl flex-col gap-4">
   @if (loadError()) {
     <app-error-box [message]="loadError()" />
-  } @else if (comments(); as list) {
-    @for (c of list; track c.id) {
-      <article class="card gap-2">
+  } @else if (threads(); as list) {
+    @for (t of list; track t.root.id) {
+      <article class="card gap-2" [attr.data-thread]="t.root.id">
         <div class="card-content">
-          <header class="mb-2 flex flex-wrap items-center gap-x-2 text-sm">
-            <span class="font-medium"><bdi>{{ short(c.author.display_name) }}</bdi></span>
-            <span class="text-xs text-muted-foreground">{{ i18n.date(c.created_at) }}</span>
-            @if (c.url) {
-              <a class="ms-auto text-muted-foreground hover:text-foreground" [href]="c.url" target="_blank" rel="noreferrer" [attr.aria-label]="i18n.t('comments.openGitHub')" [title]="i18n.t('comments.openGitHub')">
-                <app-icon name="external-link" size="size-3.5" />
-              </a>
+          @if (!t.root.bot) {
+            <div class="mb-3 flex flex-wrap items-center gap-2">
+              @if (t.root.resolved) {
+                <button type="button" class="flex min-w-0 cursor-pointer items-center gap-2 text-sm" [attr.aria-expanded]="expanded().has(t.root.id)" (click)="toggle(t.root.id)">
+                  <app-icon [name]="expanded().has(t.root.id) ? 'chevron-down' : 'chevron-right'" [size]="expanded().has(t.root.id) ? 'size-4' : 'size-4 rtl:rotate-180'" />
+                  <span class="badge badge-secondary"><app-icon name="check" size="size-3" /> {{ i18n.t('comments.resolved') }}</span>
+                  <bdi class="truncate text-muted-foreground">{{ short(t.root.author.display_name) }}: {{ t.root.body.slice(0, 80) }}</bdi>
+                </button>
+              } @else {
+                <span class="badge badge-warning">{{ i18n.t('comments.open') }}</span>
+              }
+              @if (canResolve(t.root)) {
+                <button type="button" class="btn btn-outline btn-sm ms-auto" data-action="resolve" [disabled]="busy() !== null" (click)="resolve.emit({ id: t.root.id, resolved: !t.root.resolved })">
+                  <app-icon [name]="t.root.resolved ? 'rotate-cw' : 'check'" /> {{ i18n.t(t.root.resolved ? 'comments.reopen' : 'comments.resolve') }}
+                </button>
+              }
+            </div>
+          }
+
+          @if (!t.root.resolved || t.root.bot || expanded().has(t.root.id)) {
+            <ng-container [ngTemplateOutlet]="comment" [ngTemplateOutletContext]="{ $implicit: t.root }" />
+            @for (r of t.replies; track r.id) {
+              <div class="mt-3 border-s-2 ps-4" data-reply>
+                <ng-container [ngTemplateOutlet]="comment" [ngTemplateOutletContext]="{ $implicit: r }" />
+              </div>
             }
-          </header>
-          <app-markdown [source]="c.body" />
+            @if (showReply(t.root.id)) {
+              <form class="mt-3" (submit)="$event.preventDefault(); submit(t.root.id)">
+                <textarea
+                  class="textarea"
+                  dir="auto"
+                  maxlength="10000"
+                  [value]="draft(t.root.id)"
+                  [readOnly]="busy() !== null"
+                  [placeholder]="i18n.t('comments.replyPlaceholder')"
+                  [attr.aria-label]="i18n.t('comments.replyPlaceholder')"
+                  (input)="write(t.root.id, $any($event.target).value)"
+                  (keydown.control.enter)="submit(t.root.id)"
+                  (keydown.meta.enter)="submit(t.root.id)"
+                ></textarea>
+                <div class="mt-2 flex justify-end gap-2">
+                  <button type="button" class="btn btn-ghost btn-sm" [disabled]="busy() !== null" (click)="cancelReply(t.root.id)">{{ i18n.t('comments.cancel') }}</button>
+                  <button type="submit" class="btn btn-primary btn-sm" [disabled]="!canSend(t.root.id)">{{ i18n.t(busy() === t.root.id ? 'comments.sending' : 'comments.reply') }}</button>
+                </div>
+              </form>
+            } @else {
+              <button type="button" class="btn btn-ghost btn-sm mt-2" data-action="reply" (click)="replying.set(t.root.id)">
+                <app-icon name="message-square" /> {{ i18n.t('comments.reply') }}
+              </button>
+            }
+          }
+          @if (failed(); as f) {
+            @if (f.at === t.root.id) {
+              <div class="mt-2"><app-error-box [message]="f.message" /></div>
+            }
+          }
         </div>
       </article>
     } @empty {
@@ -24,7 +86,7 @@
     <div class="skeleton h-24"></div>
   }
 
-  <form class="card gap-2" (submit)="$event.preventDefault(); submit()">
+  <form class="card gap-2" (submit)="$event.preventDefault(); submit('new')">
     <div class="card-content">
       <label class="label mb-2" for="new-comment">{{ i18n.t('comments.add') }}</label>
       <textarea
@@ -32,18 +94,22 @@
         class="textarea"
         dir="auto"
         maxlength="10000"
-        [value]="draft()"
-        [readOnly]="sending()"
+        [value]="draft('new')"
+        [readOnly]="busy() !== null"
         [placeholder]="i18n.t('comments.placeholder')"
-        (input)="draft.set($any($event.target).value)"
-        (keydown.control.enter)="submit()"
-        (keydown.meta.enter)="submit()"
+        (input)="write('new', $any($event.target).value)"
+        (keydown.control.enter)="submit('new')"
+        (keydown.meta.enter)="submit('new')"
       ></textarea>
-      <app-error-box [message]="sendError()" />
+      @if (failed(); as f) {
+        @if (f.at === 'new') {
+          <app-error-box [message]="f.message" />
+        }
+      }
       <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs text-muted-foreground">{{ i18n.t('comments.hint') }}</span>
-        <button type="submit" class="btn btn-primary btn-sm" [disabled]="!canSend()">
-          <app-icon name="message-square" /> {{ i18n.t(sending() ? 'comments.sending' : 'comments.send') }}
+        <button type="submit" class="btn btn-primary btn-sm" [disabled]="!canSend('new')">
+          <app-icon name="message-square" /> {{ i18n.t(busy() === 'new' ? 'comments.sending' : 'comments.send') }}
         </button>
       </div>
     </div>

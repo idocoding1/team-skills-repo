@@ -34,6 +34,9 @@ const gh = {
   pending: 1,
   calls: [] as { method: string; path: string; auth: string; body: string }[],
   accessTokenMints: 0,
+  /** Whether PR 12 has a comment by the lead, and whether it is resolved. */
+  comment: false,
+  resolved: false,
 };
 const skillMd =
   '---\nname: x-skill\ndescription: A test skill that does one thing. Use when testing the server.\n---\n\n# X\n';
@@ -75,6 +78,17 @@ function fakeGitHub(url: string, init: RequestInit = {}): Response {
       { token: 'ghs_app', expires_at: new Date(Date.now() + 3600_000).toISOString() },
       201,
     );
+  }
+  if (path === '/graphql') {
+    const { query } = JSON.parse(body) as { query: string };
+    if (/minimizeComment/i.test(query)) {
+      gh.resolved = query.includes('{ minimizeComment');
+      return json({ data: { x: null } });
+    }
+    const nodes = gh.comment
+      ? [{ id: 'IC_1', fullDatabaseId: '1', body: 'Why this?', createdAt: '2026-11-18T09:00:00Z', url: 'c1', isMinimized: gh.resolved, author: { login: 'lead', __typename: 'User' } }]
+      : [];
+    return json({ data: { repository: { pullRequest: { comments: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } } } });
   }
   const r = path.replace('/repos/o/r', '');
   if (r.startsWith('/contents/team.json')) return new Response(JSON.stringify(gh.team));
@@ -120,13 +134,9 @@ function fakeGitHub(url: string, init: RequestInit = {}): Response {
   if (r.endsWith('/reviews')) return json({ id: 1 });
   if (/^\/pulls\/\d+$/.test(r)) return json({ mergeable: true, mergeable_state: 'clean' });
   if (r.endsWith('/merge')) return json({ sha: 'merged1' });
-  if (r.startsWith('/issues/12/comments?'))
-    return json([
-      { id: 1, body: 'Why this?', html_url: 'c1', created_at: '2026-11-18T09:00:00Z', user: { login: 'lead' } },
-    ]);
   if (r.includes('/comments'))
     return json(
-      { id: 2, body: JSON.parse(body).body, html_url: 'c2', created_at: '2026-11-18T10:00:00Z', user: { login: gh.tokens[auth] ?? 'app[bot]' } },
+      { id: 2, node_id: 'IC_2', body: JSON.parse(body).body, html_url: 'c2', created_at: '2026-11-18T10:00:00Z', user: { login: gh.tokens[auth] ?? 'app[bot]' } },
       201,
     );
   return json({ message: `fake GitHub: no route for ${method} ${path}` }, 404);
@@ -160,6 +170,8 @@ beforeEach(() => {
   gh.calls = [];
   gh.pending = 1;
   gh.deviceToken = 'ghu_lead';
+  gh.comment = false;
+  gh.resolved = false;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -299,6 +311,7 @@ describe('Team Skills Hub API', () => {
   it("reads a submission's comments with the App and posts them as the signed-in user", async () => {
     const dev = browser();
     await dev.signIn('ghu_dev');
+    gh.comment = true;
     gh.calls = [];
     const list = await (await dev.send('GET', '/api/submissions/12/comments')).json();
     expect(list).toMatchObject([{ id: 1, body: 'Why this?', author: { username: 'lead' } }]);
@@ -310,9 +323,9 @@ describe('Team Skills Hub API', () => {
     const res = await post({ body: '  Because.  ' });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ id: 2, body: 'Because.', author: { username: 'dev' } });
-    const calls = gh.calls.filter((c) => c.path.includes('/issues/12/comments'));
+    const calls = gh.calls.filter((c) => c.path.includes('/issues/12/comments') || c.path === '/graphql');
     expect(calls.map((c) => [c.method, c.auth])).toEqual([
-      ['GET', 'ghs_app'],
+      ['POST', 'ghs_app'],
       ['POST', 'ghu_dev'],
     ]);
 
@@ -322,6 +335,27 @@ describe('Team Skills Hub API', () => {
     expect((await post({ body: 'x' }, { origin: 'https://evil.example' })).status).toBe(403);
     expect((await browser().send('GET', '/api/submissions/12/comments')).status).toBe(401);
     expect(gh.calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('refuses approval while a comment is open; a lead resolves it with their own token', async () => {
+    gh.comment = true;
+    const url = '/api/submissions/12/comments/1/resolved';
+    const dev = browser();
+    await dev.signIn('ghu_dev');
+    const lead = browser();
+    await lead.signIn('ghu_lead');
+    gh.calls = [];
+    // The lead's comment: its submitter cannot dismiss it.
+    expect((await dev.send('PUT', url)).status).toBe(403);
+    expect((await lead.send('PUT', url, undefined, { origin: 'https://evil.example' })).status).toBe(403);
+    expect((await lead.send('PUT', '/api/submissions/12/comments/99/resolved')).status).toBe(404);
+    expect(gh.resolved).toBe(false);
+    const done = await lead.send('PUT', url);
+    expect(await done.json()).toMatchObject({ id: 1, resolved: true });
+    expect(gh.resolved).toBe(true);
+    expect(gh.calls.find((c) => c.body.includes('minimizeComment'))!.auth).toBe('ghu_lead');
+    expect(await (await lead.send('DELETE', url)).json()).toMatchObject({ resolved: false });
+    expect(gh.resolved).toBe(false);
   });
 
   it('opens a submission PR as the signed-in user, validated on the server', async () => {
