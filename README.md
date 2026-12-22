@@ -47,6 +47,7 @@ settings are being set up) and needs no server secrets.
 | Pending approvals (Team Leads) | open `submit/…` pull requests |
 | My submissions | your own `submit/…` pull requests: open = pending, merged = published, closed = rejected (with the reviewer's comment) |
 | Activity feed | the same pull requests |
+| Comments on a submission | the comments on its pull request |
 | Team Leads, members, project list | `team.json` at the repository root |
 | Stars (★ on skill pages and cards, "Most starred" sort) | 👍 reactions on one tracking issue per skill, labelled `skill-stars` |
 
@@ -67,6 +68,13 @@ access within a minute.
   `Publish <name> v<version>`. If the merge fails the submission shows as *Git publish failed*, and
   **Retry** merges it.
 - **Reject** posts the reviewer's comment on the PR and closes it.
+
+## Comments
+
+Every submission has a **Comments** tab, where its submitter and the Team Leads can discuss it before
+(or after) a decision. Comments are ordinary comments on the submission's pull request, posted with
+the person's own GitHub account, so replies written on github.com show up in the app too. Comments on
+specific lines of the diff made on github.com are not shown.
 
 ## Stars
 
@@ -165,7 +173,8 @@ src/app/
 │                              ZIP reading (zip.ts), test data (fixtures.ts, tests only)
 ├── dashboard/, projects/, settings/
 ├── catalog/                   explore, skill-detail, skill-card, install-instructions
-├── submissions/               submit, my-submissions, submission-detail (also the review page)
+├── submissions/               submit, my-submissions, submission-detail (also the review page),
+│                              submission-comments
 ├── review/                    approvals queue, diff-viewer, diff engine
 └── shared/                    reusable UI: icon, tabs, markdown, file-browser, badges…
 samples/                       ZIPs to try on the Submit page (valid and deliberately invalid)

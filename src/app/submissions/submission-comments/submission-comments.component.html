@@ -1,0 +1,51 @@
+<div class="flex max-w-4xl flex-col gap-4">
+  @if (loadError()) {
+    <app-error-box [message]="loadError()" />
+  } @else if (comments(); as list) {
+    @for (c of list; track c.id) {
+      <article class="card gap-2">
+        <div class="card-content">
+          <header class="mb-2 flex flex-wrap items-center gap-x-2 text-sm">
+            <span class="font-medium"><bdi>{{ short(c.author.display_name) }}</bdi></span>
+            <span class="text-xs text-muted-foreground">{{ i18n.date(c.created_at) }}</span>
+            @if (c.url) {
+              <a class="ms-auto text-muted-foreground hover:text-foreground" [href]="c.url" target="_blank" rel="noreferrer" [attr.aria-label]="i18n.t('comments.openGitHub')" [title]="i18n.t('comments.openGitHub')">
+                <app-icon name="external-link" size="size-3.5" />
+              </a>
+            }
+          </header>
+          <app-markdown [source]="c.body" />
+        </div>
+      </article>
+    } @empty {
+      <p class="text-sm text-muted-foreground">{{ i18n.t('comments.empty') }}</p>
+    }
+  } @else {
+    <div class="skeleton h-24"></div>
+  }
+
+  <form class="card gap-2" (submit)="$event.preventDefault(); submit()">
+    <div class="card-content">
+      <label class="label mb-2" for="new-comment">{{ i18n.t('comments.add') }}</label>
+      <textarea
+        id="new-comment"
+        class="textarea"
+        dir="auto"
+        maxlength="10000"
+        [value]="draft()"
+        [readOnly]="sending()"
+        [placeholder]="i18n.t('comments.placeholder')"
+        (input)="draft.set($any($event.target).value)"
+        (keydown.control.enter)="submit()"
+        (keydown.meta.enter)="submit()"
+      ></textarea>
+      <app-error-box [message]="sendError()" />
+      <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs text-muted-foreground">{{ i18n.t('comments.hint') }}</span>
+        <button type="submit" class="btn btn-primary btn-sm" [disabled]="!canSend()">
+          <app-icon name="message-square" /> {{ i18n.t(sending() ? 'comments.sending' : 'comments.send') }}
+        </button>
+      </div>
+    </div>
+  </form>
+</div>

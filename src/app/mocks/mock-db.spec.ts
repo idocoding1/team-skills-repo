@@ -4,6 +4,7 @@ import {
   StarState,
   Stats,
   Submission,
+  SubmissionComment,
   SubmissionCompare,
   SubmissionDetail,
 } from '../core/models';
@@ -138,6 +139,29 @@ describe('MockDb', () => {
       call('bob', 'POST', `/api/submissions/${dana.id}/reject`, { comment: ' ' }),
     );
     expect(reject.detail).toBe('A rejection comment is required');
+  });
+
+  it("lets the submitter and Team Leads discuss a submission, and nobody else", async () => {
+    const all = (await call('bob', 'GET', '/api/submissions?scope=all')) as Submission[];
+    const sub = all.find((s) => s.submitter.username === 'alice')!;
+    const url = `/api/submissions/${sub.id}/comments`;
+    expect(await call('alice', 'GET', url)).toEqual([]);
+    await call('bob', 'POST', url, { body: 'Can you add an example?' });
+    await call('alice', 'POST', url, { body: ' Done \n' });
+    const list = (await call('bob', 'GET', url)) as SubmissionComment[];
+    expect(list.map((c) => [c.author.username, c.body])).toEqual([
+      ['bob', 'Can you add an example?'],
+      ['alice', 'Done'],
+    ]);
+    for (const body of ['   ', 'x'.repeat(10_001), 'Rejected by bob in Team Skills Hub: no', undefined])
+      expect((await fail(call('alice', 'POST', url, { body }))).status).toBe(422);
+    const other = (await call('alice', 'GET', '/api/users') as { username: string; role: string }[]).find(
+      (u) => u.role === 'employee' && u.username !== 'alice',
+    );
+    if (other) {
+      expect((await fail(call(other.username, 'GET', url))).status).toBe(403);
+      expect((await fail(call(other.username, 'POST', url, { body: 'hi' }))).status).toBe(403);
+    }
   });
 
   it('approves an update and publishes the new version', async () => {

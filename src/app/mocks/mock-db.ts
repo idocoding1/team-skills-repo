@@ -1,5 +1,5 @@
-import { Approval, AuditEvent, Client, Facets, FileEntry, Project, SkillDetail, SkillScope, SkillSummary, StarState, StoredSkill, Stats, SubmissionCompare, SubmissionDetail, User } from '../core/models';
-import { github, GitHubClient, PublishedSkill, RemoteSubmission, StarIssue, TeamConfig } from '../core/github';
+import { Approval, AuditEvent, Client, Facets, FileEntry, Project, SkillDetail, SkillScope, SkillSummary, StarState, StoredSkill, Stats, SubmissionComment, SubmissionCompare, SubmissionDetail, User } from '../core/models';
+import { github, GitHubClient, PublishedSkill, PullRequestComment, REJECTION_COMMENT, RemoteSubmission, StarIssue, TeamConfig } from '../core/github';
 import { createZip } from '../core/zip-writer';
 import type { MockFixtures, ProjectDef } from './fixtures';
 import { analyzeCompatibility, isValidSkillName, splitFrontmatter, validateSkillFiles } from './skill-format';
@@ -58,6 +58,8 @@ const isOsJunk = (path: string): boolean => {
 };
 
 const OPEN_STATUSES = ['pending', 'approved', 'publish_failed'];
+
+const MAX_COMMENT_CHARS = 10_000;
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -127,6 +129,8 @@ export class MockDb {
   private starsSyncing: Promise<void> | null = null;
   /** Demo mode (no GitHub): who starred what, in memory. */
   private localStars = new Map<string, Set<string>>();
+  /** Demo mode (no GitHub): comments by submission id, in memory. */
+  private localComments = new Map<number, SubmissionComment[]>();
   /** How long a read of the star counts is reused. */
   static starsTtlMs = 30_000;
 
@@ -161,6 +165,7 @@ export class MockDb {
     this.starsReadAt = 0;
     this.starsSyncing = null;
     this.localStars.clear();
+    this.localComments.clear();
   }
 
   /** Seconds between re-reads of the open pull requests. */
@@ -458,6 +463,8 @@ export class MockDb {
       if (get && seg.length === 2) return this.submissionDetail(user, id);
       if (get && seg[2] === 'files' && seg.length > 3) return this.submissionFile(user, id, seg.slice(3).join('/'));
       if (get && seg[2] === 'compare' && seg.length === 3) return this.compare(user, id);
+      if (get && seg[2] === 'comments' && seg.length === 3) return this.listComments(user, id);
+      if (post && seg[2] === 'comments' && seg.length === 3) return this.addComment(user, id, (req.body as { body?: unknown } | null)?.body, req.gh);
       if (post && seg[2] === 'approve') return this.approve(user, id, (req.body as { comment?: string } | null)?.comment ?? '');
       if (post && seg[2] === 'reject') return this.reject(user, id, (req.body as { comment?: string } | null)?.comment ?? '');
       if (post && seg[2] === 'retry-publish') return this.retryPublish(user, id);
@@ -966,6 +973,45 @@ export class MockDb {
     this.s.submissionFiles[String(sub.id)] = files;
     this.audit(user, 'submission.created', 'submission', String(sub.id), { skill: name, version, content_hash: contentHash, is_update: sub.is_update, pull_request: sub.github?.number ?? null });
     return this.subOut(sub);
+  }
+
+  // ------------------------------------------------------------------ comments
+  private commentOut(c: PullRequestComment): SubmissionComment {
+    return { id: c.id, author: clone(this.teamUser(c.login)), body: c.body, created_at: c.createdAt, url: c.url };
+  }
+
+  /** The discussion on a submission's PR, read from GitHub each time. The submitter and Team Leads see it. */
+  private async listComments(user: User, id: number): Promise<SubmissionComment[]> {
+    const sub = this.submissionDetail(user, id);
+    if (!sub.github) return clone(this.localComments.get(id) ?? []);
+    try {
+      const comments = await this.gh.listComments(sub.github.number);
+      // The app's own rejection comment is already shown as the review decision.
+      return comments.filter((c) => !REJECTION_COMMENT.test(c.body)).map((c) => this.commentOut(c));
+    } catch (e) {
+      throw new ApiError(502, e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Comments as the user, with their own token (server: from their session), so GitHub records the author. */
+  private async addComment(user: User, id: number, raw: unknown, userGh?: GitHubClient): Promise<SubmissionComment> {
+    const sub = this.submissionDetail(user, id);
+    const body = typeof raw === 'string' ? raw.trim() : '';
+    if (!body) throw new ApiError(422, 'Write a comment first');
+    if (body.length > MAX_COMMENT_CHARS) throw new ApiError(422, `A comment can be up to ${MAX_COMMENT_CHARS} characters`);
+    // Otherwise a submitter's comment could be read back as a Team Lead's rejection.
+    if (REJECTION_COMMENT.test(body)) throw new ApiError(422, "A comment cannot start with the app's rejection text");
+    if (!sub.github) {
+      const list = this.localComments.get(id) ?? [];
+      const comment: SubmissionComment = { id: list.length + 1, author: clone(user), body, created_at: now(), url: null };
+      this.localComments.set(id, [...list, comment]);
+      return clone(comment);
+    }
+    try {
+      return this.commentOut(await (userGh ?? this.gh).addComment(sub.github.number, body));
+    } catch (e) {
+      throw new ApiError(502, e instanceof Error ? e.message : String(e));
+    }
   }
 
   // ------------------------------------------------------------------ review

@@ -214,6 +214,16 @@
           <div class="skeleton h-96"></div>
         }
       }
+      @case ('comments') {
+        <app-submission-comments
+          [comments]="comments.latest()"
+          [loadError]="commentsError()"
+          [sendError]="sendError()"
+          [sending]="sending()"
+          [(draft)]="draft"
+          (send)="sendComment()"
+        />
+      }
       @case ('instructions') {
         <div class="card max-w-4xl"><div class="card-content"><app-markdown [source]="body()" /></div></div>
       }

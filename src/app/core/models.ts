@@ -177,6 +177,17 @@ export interface SubmissionDetail extends Submission {
   skill_md: string;
 }
 
+/** A comment in a submission's discussion: a comment on its pull request. GET /api/submissions/:id/comments */
+export interface SubmissionComment {
+  id: number;
+  author: User;
+  /** Markdown. */
+  body: string;
+  created_at: string;
+  /** The comment on github.com; null without GitHub sync. */
+  url: string | null;
+}
+
 export interface AuditEvent {
   id: number;
   action: string;

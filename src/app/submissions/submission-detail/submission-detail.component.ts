@@ -3,7 +3,7 @@ import { Component, computed, inject, input, linkedSignal, signal } from '@angul
 import { RouterLink } from '@angular/router';
 import { apiResource, errorMessage } from '../../core/api';
 import { contentDir, I18nService } from '../../core/i18n.service';
-import { SubmissionCompare, SubmissionDetail } from '../../core/models';
+import { SubmissionComment, SubmissionCompare, SubmissionDetail } from '../../core/models';
 import { RoleService, shortName } from '../../core/role.service';
 import { DiffViewerComponent } from '../../review/diff-viewer/diff-viewer.component';
 import { ClientBadgesComponent } from '../../shared/client-badges/client-badges.component';
@@ -17,6 +17,7 @@ import { ScopeBadgeComponent } from '../../shared/scope-badge/scope-badge.compon
 import { StatusBadgeComponent } from '../../shared/status-badge/status-badge.component';
 import { TabDef, TabsComponent } from '../../shared/tabs/tabs.component';
 import { ValidationListComponent } from '../../shared/validation-list/validation-list.component';
+import { SubmissionCommentsComponent } from '../submission-comments/submission-comments.component';
 
 function stripFrontmatter(md: string): string {
   const m = md.match(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/);
@@ -36,12 +37,12 @@ interface ActivityItem {
 /**
  * One submission, laid out like a Bitbucket pull request: a header with the
  * version change and the Approve / Reject actions, then Overview / Files changed /
- * Instructions / Files / Checks tabs. Used at /submissions/:id and /approvals/:id.
+ * Comments / Instructions / Files / Checks tabs. Used at /submissions/:id and /approvals/:id.
  * The API enforces every rule; the page only reflects them.
  */
 @Component({
   selector: 'app-submission-detail',
-  imports: [RouterLink, IconComponent, TabsComponent, MarkdownComponent, FileBrowserComponent, DiffViewerComponent, ValidationListComponent, CompatPanelComponent, ClientBadgesComponent, HashComponent, StatusBadgeComponent, ErrorBoxComponent, ScopeBadgeComponent],
+  imports: [RouterLink, IconComponent, TabsComponent, MarkdownComponent, FileBrowserComponent, DiffViewerComponent, ValidationListComponent, CompatPanelComponent, ClientBadgesComponent, HashComponent, StatusBadgeComponent, ErrorBoxComponent, ScopeBadgeComponent, SubmissionCommentsComponent],
   templateUrl: './submission-detail.component.html',
 })
 export class SubmissionDetailComponent {
@@ -58,6 +59,8 @@ export class SubmissionDetailComponent {
   protected readonly sub = apiResource<SubmissionDetail>(() => `/api/submissions/${encodeURIComponent(this.id())}`);
   /** Submitted files vs. the published version (author and Team Leads may both view it). */
   protected readonly compare = apiResource<SubmissionCompare>(() => `/api/submissions/${encodeURIComponent(this.id())}/compare`);
+  /** The discussion on the pull request. */
+  protected readonly comments = apiResource<SubmissionComment[]>(() => `/api/submissions/${encodeURIComponent(this.id())}/comments`);
   /** Reviewers land on Files changed, authors on the Overview. */
   protected readonly tab = linkedSignal<string>(() => (this.reviewMode() ? 'changes' : 'overview'));
 
@@ -65,11 +68,16 @@ export class SubmissionDetailComponent {
   protected readonly rejecting = signal(false);
   protected readonly busy = signal<'approve' | 'reject' | 'retry' | null>(null);
   protected readonly actionError = signal<string | null>(null);
+  /** The comment being written; kept while switching tabs, cleared for another submission. */
+  protected readonly draft = linkedSignal<string, string>({ source: this.id, computation: () => '' });
+  protected readonly sending = signal(false);
+  protected readonly sendError = signal<string | null>(null);
   protected readonly short = shortName;
   protected readonly dir = contentDir;
 
   protected readonly loadError = computed(() => (this.sub.error() ? errorMessage(this.sub.error()) : null));
   protected readonly compareError = computed(() => (this.compare.error() ? errorMessage(this.compare.error()) : null));
+  protected readonly commentsError = computed(() => (this.comments.error() ? errorMessage(this.comments.error()) : null));
   /** Team Leads review pending submissions, including their own. */
   protected readonly canReview = computed(() => this.role.isLead() && this.sub.latest()?.status === 'pending');
   protected readonly body = computed(() => stripFrontmatter(this.sub.latest()?.skill_md ?? ''));
@@ -122,6 +130,7 @@ export class SubmissionDetailComponent {
     return [
       { id: 'overview', label: this.i18n.t('pr.overview') },
       { id: 'changes', icon: 'file-diff', label: `${this.i18n.t('pr.filesChanged')}${this.compare.latest() ? ` (${n})` : ''}` },
+      { id: 'comments', icon: 'message-square', label: `${this.i18n.t('comments.title')}${this.comments.latest() ? ` (${this.comments.latest()!.length})` : ''}` },
       { id: 'instructions', label: this.i18n.t('common.instructions') },
       { id: 'files', label: `${this.i18n.t('common.files')} (${s?.files.length ?? 0})` },
       { id: 'checks', label: this.i18n.t('pr.checks'), badge: this.warnings() || null },
@@ -130,6 +139,27 @@ export class SubmissionDetailComponent {
 
   protected initials(name: string): string {
     return shortName(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  }
+
+  protected sendComment(): void {
+    const id = this.id();
+    this.sending.set(true);
+    this.sendError.set(null);
+    this.http.post<SubmissionComment>(`/api/submissions/${encodeURIComponent(id)}/comments`, { body: this.draft() }).subscribe({
+      next: (c) => {
+        this.sending.set(false);
+        if (this.id() !== id) return;
+        this.draft.set('');
+        // GitHub's list can lag a moment behind, so show the new comment without re-reading it.
+        const shown = this.comments.hasValue() ? this.comments.value() : undefined;
+        if (shown) this.comments.set([...shown, c]);
+        else this.comments.reload();
+      },
+      error: (e) => {
+        this.sending.set(false);
+        if (this.id() === id) this.sendError.set(errorMessage(e));
+      },
+    });
   }
 
   protected act(kind: 'approve' | 'reject' | 'retry'): void {

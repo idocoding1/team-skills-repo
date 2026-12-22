@@ -142,6 +142,37 @@ export interface Star {
   reactionId: number;
 }
 
+/**
+ * The comment `reject` posts, read back to show who rejected a submission and why. People's own
+ * comments must never match it (see MockDb.addComment), or they could pass for a rejection.
+ */
+export const REJECTION_COMMENT = /^Rejected by (\S+) in Team Skills Hub:\s*([\s\S]*)$/;
+
+/** A comment on a submission's pull request. */
+export interface PullRequestComment {
+  id: number;
+  login: string;
+  body: string;
+  createdAt: string;
+  url: string;
+}
+
+interface RawComment {
+  id: number;
+  body: string | null;
+  html_url: string;
+  created_at: string;
+  user: { login: string } | null;
+}
+
+const toComment = (c: RawComment): PullRequestComment => ({
+  id: c.id,
+  login: c.user?.login ?? 'ghost', // GitHub's name for deleted accounts
+  body: c.body ?? '',
+  createdAt: c.created_at,
+  url: c.html_url,
+});
+
 /** An open submission pull request, read back from GitHub. */
 export interface RemoteSubmission {
   pr: GitHubPullRequest;
@@ -460,9 +491,9 @@ export class GitHubClient {
           );
           const c = comments
             .reverse()
-            .find((x) => /^Rejected by \S+ in Team Skills Hub:/.test(x.body));
+            .find((x) => REJECTION_COMMENT.test(x.body));
           if (c) {
-            const m = /^Rejected by (\S+) in Team Skills Hub:\s*([\s\S]*)$/.exec(c.body)!;
+            const m = REJECTION_COMMENT.exec(c.body)!;
             rejection = { by: m[1], comment: m[2].trim() };
           }
         }
@@ -758,6 +789,27 @@ export class GitHubClient {
       (s) => s.login.toLowerCase() === login.toLowerCase(),
     );
     if (mine) await this.call('DELETE', `/issues/${issue}/reactions/${mine.reactionId}`);
+  }
+
+  // ------------------------------------------------------------------ comments
+
+  /** The PR's conversation, oldest first (not comments on lines of the diff). */
+  async listComments(pr: number): Promise<PullRequestComment[]> {
+    const out: PullRequestComment[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const comments = await this.call<RawComment[]>(
+        'GET',
+        `/issues/${pr}/comments?per_page=100&page=${page}`,
+      );
+      out.push(...comments.map(toComment));
+      if (comments.length < 100) break;
+    }
+    return out;
+  }
+
+  /** Comments on the PR as the token's owner. */
+  async addComment(pr: number, body: string): Promise<PullRequestComment> {
+    return toComment(await this.call<RawComment>('POST', `/issues/${pr}/comments`, { body }));
   }
 
   /** Comments the reviewer's feedback on the PR and closes it. */

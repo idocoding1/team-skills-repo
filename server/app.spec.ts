@@ -120,7 +120,15 @@ function fakeGitHub(url: string, init: RequestInit = {}): Response {
   if (r.endsWith('/reviews')) return json({ id: 1 });
   if (/^\/pulls\/\d+$/.test(r)) return json({ mergeable: true, mergeable_state: 'clean' });
   if (r.endsWith('/merge')) return json({ sha: 'merged1' });
-  if (r.includes('/comments')) return json({}, 201);
+  if (r.startsWith('/issues/12/comments?'))
+    return json([
+      { id: 1, body: 'Why this?', html_url: 'c1', created_at: '2026-11-18T09:00:00Z', user: { login: 'lead' } },
+    ]);
+  if (r.includes('/comments'))
+    return json(
+      { id: 2, body: JSON.parse(body).body, html_url: 'c2', created_at: '2026-11-18T10:00:00Z', user: { login: gh.tokens[auth] ?? 'app[bot]' } },
+      201,
+    );
   return json({ message: `fake GitHub: no route for ${method} ${path}` }, 404);
 }
 
@@ -286,6 +294,34 @@ describe('Team Skills Hub API', () => {
     expect(
       gh.calls.filter((c) => c.path.startsWith('/repos/')).every((c) => c.auth === 'ghs_app'),
     ).toBe(true);
+  });
+
+  it("reads a submission's comments with the App and posts them as the signed-in user", async () => {
+    const dev = browser();
+    await dev.signIn('ghu_dev');
+    gh.calls = [];
+    const list = await (await dev.send('GET', '/api/submissions/12/comments')).json();
+    expect(list).toMatchObject([{ id: 1, body: 'Why this?', author: { username: 'lead' } }]);
+    const post = (body: unknown, headers = {}) =>
+      dev.send('POST', '/api/submissions/12/comments', JSON.stringify(body), {
+        'content-type': 'application/json',
+        ...headers,
+      });
+    const res = await post({ body: '  Because.  ' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: 2, body: 'Because.', author: { username: 'dev' } });
+    const calls = gh.calls.filter((c) => c.path.includes('/issues/12/comments'));
+    expect(calls.map((c) => [c.method, c.auth])).toEqual([
+      ['GET', 'ghs_app'],
+      ['POST', 'ghu_dev'],
+    ]);
+
+    gh.calls = [];
+    expect((await post({ body: 'Rejected by lead in Team Skills Hub:\n\nno' })).status).toBe(422);
+    expect((await post({ body: 7 })).status).toBe(422);
+    expect((await post({ body: 'x' }, { origin: 'https://evil.example' })).status).toBe(403);
+    expect((await browser().send('GET', '/api/submissions/12/comments')).status).toBe(401);
+    expect(gh.calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
   it('opens a submission PR as the signed-in user, validated on the server', async () => {
